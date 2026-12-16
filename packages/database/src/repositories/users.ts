@@ -31,11 +31,12 @@ export class UserRepository implements IUserRepository {
 
   async createProfile(userId: string, profile: Partial<Profile>): Promise<Profile> {
     const result = await this.db.queryOne<Profile>(
-      `INSERT INTO profiles (user_id, full_name, country, timezone, preferred_language, output_language, date_format, time_format, use_case) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      `INSERT INTO profiles (user_id, full_name, profile_photo_url, country, timezone, preferred_language, output_language, date_format, time_format, use_case)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
       [
         userId,
         profile.full_name,
+        profile.profile_photo_url,
         profile.country,
         profile.timezone,
         profile.preferred_language || 'en',

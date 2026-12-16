@@ -47,8 +47,15 @@ export default function LoginPage() {
     try {
       const res = await oauthApi.getGoogleUrl('basic');
       window.location.href = res.data.authUrl;
-    } catch {
-      setError('Google sign-in is not configured on this server yet.');
+    } catch (err: any) {
+      const serverMsg: string | undefined = err?.response?.data?.error;
+      if (!err?.response) {
+        setError('Could not reach the Meeti server. Check your connection and try again.');
+      } else if (err.response.status === 500) {
+        setError('Google sign-in is not configured on this server yet.');
+      } else {
+        setError(serverMsg || 'Google sign-in failed. Please try again.');
+      }
     }
   };
 

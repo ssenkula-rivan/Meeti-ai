@@ -8,6 +8,7 @@ import {
   oauthApi,
   slackApi,
   zoomApi, getAuthToken} from '@/lib/api';
+import { GoogleMark, SlackMark, ZoomMark } from '@/components/brand-icons';
 
 export default function IntegrationsPage() {
   const router = useRouter();
@@ -79,9 +80,17 @@ export default function IntegrationsPage() {
       const res = await oauthApi.getGoogleUrl(scopes);
       if (res.data.authUrl) {
         window.location.href = res.data.authUrl;
+        return;
       }
+      setActionMessage({ type: 'error', text: 'Google returned no authorisation URL. Please try again.' });
     } catch (err: any) {
-      setActionMessage({ type: 'error', text: 'Failed to initiate Google authentication' });
+      if (!err?.response) {
+        setActionMessage({ type: 'error', text: 'Could not reach the Meeti server. Check your connection and try again.' });
+      } else if (err.response.status === 500) {
+        setActionMessage({ type: 'error', text: 'Google is not configured on this server yet, so it cannot be connected.' });
+      } else {
+        setActionMessage({ type: 'error', text: err?.response?.data?.error || 'Failed to initiate Google authentication' });
+      }
     }
   };
 
@@ -230,8 +239,8 @@ export default function IntegrationsPage() {
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-violet-50 border border-violet-100 flex items-center justify-center text-2xl font-bold text-violet-600 dark:bg-violet-500/10 dark:border-violet-500/20 dark:text-violet-300">
-                    G
+                  <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+                    <GoogleMark className="h-7 w-7" />
                   </div>
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -302,8 +311,8 @@ export default function IntegrationsPage() {
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center text-2xl font-bold text-purple-600">
-                    #
+                  <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+                    <SlackMark className="h-7 w-7" />
                   </div>
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -407,8 +416,8 @@ export default function IntegrationsPage() {
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center text-2xl font-bold text-sky-600">
-                    Z
+                  <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+                    <ZoomMark className="h-8 w-8" />
                   </div>
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${

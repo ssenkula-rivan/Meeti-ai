@@ -344,10 +344,12 @@ export function TopBar({
   userName,
   role,
   search,
+  photoUrl,
 }: {
   userName?: string;
   role?: string;
   search?: React.ReactNode;
+  photoUrl?: string;
 }) {
   const crumbs = useCrumbs();
   const initials = (userName || 'User')
@@ -381,9 +383,18 @@ export function TopBar({
           <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
         </button>
         <div className="flex items-center gap-2.5 border-l border-border pl-4">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-primary/25">
-            {initials}
-          </span>
+          {photoUrl ? (
+            <img
+              src={photoUrl}
+              alt={userName || 'Account'}
+              referrerPolicy="no-referrer"
+              className="h-9 w-9 rounded-full object-cover ring-2 ring-primary/25"
+            />
+          ) : (
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-primary/25">
+              {initials}
+            </span>
+          )}
           <span className="hidden text-left sm:block">
             <span className="block text-[13px] font-semibold leading-tight text-foreground">{userName || 'Account'}</span>
             <span className="block text-[11px] leading-tight text-muted-foreground">{role || 'Workspace member'}</span>

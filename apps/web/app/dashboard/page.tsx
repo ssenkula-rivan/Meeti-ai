@@ -370,29 +370,29 @@ export default function DashboardPage() {
                 </Link>
               </section>
 
-              <section className="rounded-2xl bg-ink p-6 text-white shadow-panel">
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
                 <div className="flex items-center gap-2">
-                  <Icon.Sparkles className="h-5 w-5 text-violet-300" />
-                  <h2 className="text-base font-semibold">Your AI, one step ahead</h2>
+                  <Icon.Sparkles className="h-5 w-5 text-violet-600" />
+                  <h2 className="text-base font-semibold text-foreground">Your AI, one step ahead</h2>
                 </div>
-                <p className="mt-1 text-xs text-slate-400">The important things, without the replay.</p>
+                <p className="mt-1 text-xs text-muted-foreground">The important things, without the replay.</p>
                 <div className="mt-5 space-y-4">
                   <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10"><Icon.Check className="h-4 w-4 text-violet-300" /></span>
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50"><Icon.Check className="h-4 w-4 text-violet-600" /></span>
                     <div>
-                      <p className="text-sm font-semibold">{actionItems.length} action items need a follow-up</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-slate-400">Keep things moving.</p>
+                      <p className="text-sm font-semibold text-foreground">{actionItems.length} action items need a follow-up</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">Keep things moving.</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10"><Icon.TrendUp className="h-4 w-4 text-violet-300" /></span>
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50"><Icon.TrendUp className="h-4 w-4 text-violet-600" /></span>
                     <div>
-                      <p className="text-sm font-semibold">More focus. Shorter meetings.</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-slate-400">Your average meeting is {stats.avgLength} minutes across {meetings.length} conversations.</p>
+                      <p className="text-sm font-semibold text-foreground">More focus. Shorter meetings.</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">Your average meeting is {stats.avgLength} minutes across {meetings.length} conversations.</p>
                     </div>
                   </div>
                 </div>
-                <Link href="/dashboard/ai" className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20">
+                <Link href="/dashboard/ai" className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90">
                   Explore all insights <Icon.Arrow className="h-4 w-4" />
                 </Link>
               </section>
