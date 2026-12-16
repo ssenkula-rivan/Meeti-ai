@@ -95,7 +95,29 @@ jobs:
             git fetch --all --prune
             git reset --hard origin/master
             tar -xzf /tmp/meeti-dist.tgz
+            GIT_COMMIT="$(git rev-parse HEAD)"
+            APP_VERSION="$(node -p "require('./package.json').version" 2>/dev/null || echo unknown)"
+            export GIT_COMMIT APP_VERSION
             docker compose -f docker-compose.prod.yml up -d --build api
             echo "Waiting for API to become healthy..."
             sleep 8
-            curl -fsS http://localhost:3000/health
+            HEALTH_JSON="$(curl -fsS --retry 5 --retry-delay 3 --retry-connrefused http://localhost:3000/health)"
+            echo "$HEALTH_JSON"
+            RUNNING_COMMIT="$(printf '%s' "$HEALTH_JSON" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')"
+            RUNNING_COMMIT="${RUNNING_COMMIT:-unknown}"
+            echo "deployed=$GIT_COMMIT running=$RUNNING_COMMIT"
+            if [ "$RUNNING_COMMIT" != "unknown" ] && [ "$RUNNING_COMMIT" != "$GIT_COMMIT" ]; then
+              echo "::error::Container still reports $RUNNING_COMMIT but $GIT_COMMIT was deployed - the rebuild did not pick up the new dist"
+              exit 1
+            fi
+
+      - name: Record deployed version
+        run: |
+          {
+            echo "## API deploy"
+            echo ""
+            echo "Commit \`${GITHUB_SHA}\` sent to the EC2 target."
+            echo ""
+            echo "\`GET /health\` now returns \`build.commit\` and \`build.version\`, so what is actually running"
+            echo "can be confirmed from outside without SSH access or a valid session token."
+          } >> "$GITHUB_STEP_SUMMARY"
