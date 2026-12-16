@@ -46,7 +46,6 @@ export default function RecordScreen() {
   const chunkIndex = useRef(0);
   const offlineChunks = useRef<string[]>([]);
 
-  // Animated waveform bars
   const barAnims = useRef(
     Array.from({ length: NUM_BARS }, () => new Animated.Value(0.15))
   ).current;
@@ -204,7 +203,6 @@ export default function RecordScreen() {
         setDuration((prev) => prev + 1);
       }, 1000);
 
-      // Auto-save chunks every 10 seconds
       chunkIntervalRef.current = setInterval(async () => {
         if (recorder.uri) {
           await saveChunk(recorder.uri);
@@ -347,7 +345,6 @@ export default function RecordScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Network Status Banners */}
       {isOffline && (
         <View style={styles.offlineBanner}>
           <Ionicons name="cloud-offline-outline" size={16} color={colors.warning} />
@@ -362,12 +359,10 @@ export default function RecordScreen() {
       )}
 
       <View style={styles.content}>
-        {/* Meeting Title */}
         <Text style={styles.meetingTitle} numberOfLines={2}>
           {meetingTitle}
         </Text>
 
-        {/* Status Badge */}
         <View
           style={[
             styles.statusBadge,
@@ -389,10 +384,8 @@ export default function RecordScreen() {
           </Text>
         </View>
 
-        {/* Timer */}
         <Text style={styles.timer}>{formatDuration(duration)}</Text>
 
-        {/* Waveform Visualizer */}
         <View style={styles.waveformContainer}>
           {barAnims.map((anim, i) => (
             <Animated.View
@@ -420,7 +413,6 @@ export default function RecordScreen() {
           ))}
         </View>
 
-        {/* Status label */}
         {isRecording && (
           <Text style={styles.listeningText}>
             {isOffline
@@ -431,7 +423,6 @@ export default function RecordScreen() {
           </Text>
         )}
 
-        {/* Controls */}
         <View style={styles.controls}>
           {!isRecording ? (
             <TouchableOpacity
@@ -485,7 +476,6 @@ export default function RecordScreen() {
           )}
         </View>
 
-        {/* Consent notice */}
         {!isRecording && (
           <Text style={styles.consentNote}>
             By recording, please ensure all participants consent to being recorded

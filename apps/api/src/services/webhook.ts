@@ -72,15 +72,11 @@ export class WebhookService implements IWebhookService {
   }
 
   private async deliver(webhook: any, payload: WebhookPayload, attempt = 1) {
-    const body = JSON.stringify(payload); // serialize once for sign + send
+    const body = JSON.stringify(payload);
     const signature = this.signPayload(webhook.secret, body);
 
     let deliveryId: string | undefined;
     try {
-      // SSRF defense-in-depth: never issue an outbound request to an
-      // internal/reserved address, even for legacy rows or webhooks mutated
-      // directly in the database. Blocked deliveries accrue failure_count and
-      // are auto-disabled by the existing backoff logic (no request is made).
       const urlError = validateOutboundUrl(webhook.url);
       if (urlError) {
         console.warn(`[webhook] blocked delivery to ${webhook.url} (webhook ${webhook.id}): ${urlError}`);

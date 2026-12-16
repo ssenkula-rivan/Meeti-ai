@@ -2,7 +2,6 @@ import { Queryable } from '@meeti/database';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 
-// Plan limits are read from the server; client values are not trusted.
 
 export interface PlanLimits {
   transcriptionMinutes: number;
@@ -11,8 +10,8 @@ export interface PlanLimits {
   exports: number;
   aiTokens: number;
   teamMembers: number;
-  manualNotes: string; // 'unlimited' on every plan today
-  templates: string; // 'basic' | 'all'
+  manualNotes: string;
+  templates: string;
 }
 
 export interface ResolvedPlan {
@@ -20,7 +19,6 @@ export interface ResolvedPlan {
   name: string;
   priceMonthly: number;
   limits: PlanLimits;
-  // 'subscription' = active paid row; 'default' = free plan.
   source: 'subscription' | 'default';
 }
 
@@ -52,7 +50,6 @@ function normalizeLimits(raw: any): PlanLimits {
 export class UsageService {
   constructor(private db: Queryable) {}
 
-  /** Resolve the effective plan: active subscription, else Free. */
   async resolvePlan(userId: string): Promise<ResolvedPlan> {
     const sub = await this.db.queryOne<any>(
       `SELECT p.slug, p.name, p.price_monthly, p.limits
@@ -114,7 +111,6 @@ export class UsageService {
     return Number(r?.c || 0);
   }
 
-  /** Remaining allowance for the UI. */
   async summary(userId: string) {
     const plan = await this.resolvePlan(userId);
     const [minutesUsed, exportsUsed] = await Promise.all([
@@ -138,7 +134,6 @@ export class UsageService {
     };
   }
 
-  /** Gate before an AI transcription job. Throws 402 or 413. */
   async assertCanProcessRecording(userId: string, durationSeconds: number): Promise<void> {
     if (durationSeconds && durationSeconds > config.limits.maxRecordingSeconds) {
       throw new AppError(
@@ -159,7 +154,6 @@ export class UsageService {
     }
   }
 
-  /** Gate before generating a downloadable export. */
   async assertCanExport(userId: string): Promise<void> {
     const plan = await this.resolvePlan(userId);
     const used = await this.countUsage(userId, 'export');
@@ -171,7 +165,6 @@ export class UsageService {
     }
   }
 
-  /** Meter usage. A dedupeKey prevents double-counting. */
   async record(opts: {
     userId: string;
     resourceType: string;
@@ -198,7 +191,6 @@ export class UsageService {
     );
   }
 
-  /** Metering helpers for the worker and export routes. */
   async meterTranscription(userId: string, meetingId: string, durationSeconds: number): Promise<void> {
     const minutes = Math.max(1, Math.ceil((durationSeconds || 0) / 60));
     await this.record({

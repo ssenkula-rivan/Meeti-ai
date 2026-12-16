@@ -1,16 +1,5 @@
 name: Mobile Release (Expo EAS)
 
-# Two distinct, deliberately separated paths (never auto-ship a native build):
-#   1. OTA update (JavaScript/assets) -> installed apps fetch it automatically.
-#   2. Native build (APK / iOS)       -> only on explicit dispatch; requires
-#      store / Play distribution and can NOT install silently over an old build.
-#
-# Prerequisite (one-time, developer): an EAS project exists (extra.eas.projectId
-# in app.json via `eas init`) and `expo-updates` is installed (`npx expo install
-# expo-updates`). Tracked in issue #60. This workflow will fail loudly until then.
-#
-# Required GitHub Secret:
-#   EXPO_TOKEN - EAS access token (expo.dev account settings > Access Tokens)
 
 on:
   push:

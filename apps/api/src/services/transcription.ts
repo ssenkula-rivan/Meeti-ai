@@ -48,8 +48,6 @@ export class TranscriptionService implements ITranscriptionService {
       model: config.ai.transcriptionModel,
       response_format: 'verbose_json',
       timestamp_granularities: ['segment'],
-      // Only force a language when the user explicitly chose one; otherwise
-      // fall back to the provider's automatic detection.
       ...(language && language !== 'auto' ? { language } : {}),
     });
 

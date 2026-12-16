@@ -4,7 +4,6 @@ import { Database } from '@meeti/database';
 import { config } from '../config';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
 
-// --- Narrow ISP interfaces ---
 
 export interface GoogleOAuthStatus {
   getIntegrationStatus(userId: string): Promise<{
@@ -61,7 +60,6 @@ export interface IGoogleIntegrationService
     GoogleMailSender,
     GoogleCalendarWriter {}
 
-// --- Implementation ---
 
 export class GoogleIntegrationService implements IGoogleIntegrationService {
   private db: Database;
@@ -91,7 +89,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
       refresh_token: decryptSecret(oauthAccount.refresh_token) as string,
     });
 
-    // Check if token needs refresh
     if (oauthAccount.expires_at && new Date(oauthAccount.expires_at) < new Date()) {
       try {
         const { credentials } = await client.refreshAccessToken();
@@ -115,7 +112,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     return client;
   }
 
-  // Google Drive Operations
   async saveToDrive(userId: string, meetingId: string, title: string, content: string, format: 'doc' | 'pdf' = 'doc'): Promise<string | null> {
     const client = await this.getOAuthClient(userId);
     if (!client) {
@@ -125,7 +121,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     const drive = google.drive({ version: 'v3', auth: client as any });
 
     try {
-      // Create file metadata
       const fileMetadata = {
         name: `${title}.${format === 'doc' ? 'docx' : 'pdf'}`,
         mimeType: format === 'doc' 
@@ -146,7 +141,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
         fields: 'id,webViewLink',
       });
 
-      // Store reference in database
       await this.db.query(
         `INSERT INTO exports (meeting_id, user_id, format, storage_path, status)
          VALUES ($1, $2, $3, $4, 'completed')`,
@@ -160,7 +154,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     }
   }
 
-  // Gmail Operations
   async sendEmail(
     userId: string,
     to: string[],
@@ -176,7 +169,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     const gmail = google.gmail({ version: 'v1', auth: client as any });
 
     try {
-      // Create email content
       const emailContent = [
         `To: ${to.join(', ')}`,
         `Subject: ${subject}`,
@@ -198,7 +190,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
         },
       });
 
-      // Log email send event
       if (meetingId) {
         await this.db.query(
           `INSERT INTO exports (meeting_id, user_id, format, storage_path, status)
@@ -214,7 +205,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     }
   }
 
-  // Google Calendar Operations
   async createCalendarEvent(
     userId: string,
     meetingId: string,
@@ -249,7 +239,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
         requestBody: event,
       });
 
-      // Store calendar event reference
       await this.db.query(
         `INSERT INTO calendar_events (user_id, meeting_id, provider, external_id, title, start_time, end_time, synced_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
@@ -277,13 +266,11 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     const calendar = google.calendar({ version: 'v3', auth: client as any });
 
     try {
-      // Get existing event
       const event = await calendar.events.get({
         calendarId: 'primary',
         eventId: calendarEventId,
       });
 
-      // Append notes to description
       const updatedDescription = `${event.data.description || ''}\n\n---\nMeeting Notes:\n${notes}`;
 
       await calendar.events.update({
@@ -302,7 +289,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     }
   }
 
-  // Check if user has required Google scopes
   async hasRequiredScopes(userId: string, requiredScopes: string[]): Promise<boolean> {
     const client = await this.getOAuthClient(userId);
     if (!client) {
@@ -320,7 +306,6 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     }
   }
 
-  // Get integration status
   async getIntegrationStatus(userId: string): Promise<{
     connected: boolean;
     scopes: string[];

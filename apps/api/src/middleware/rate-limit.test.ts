@@ -4,11 +4,6 @@ import { rateLimit, configureRateLimitStore } from './rate-limit';
 import { MemoryRateLimitStore } from '../lib/rate-limit-store';
 import { config } from '../config';
 
-/**
- * Minimal stand-ins for the Express req/res so we can exercise the limiter as a
- * pure unit — no HTTP server, no extra dependencies. The middleware is now async
- * (the counting backend may be Redis), so every call is awaited.
- */
 function makeRes() {
   const headers: Record<string, string> = {};
   const res: any = {
@@ -38,8 +33,6 @@ function makeReq(ip: string, opts: { forwarded?: string; token?: string } = {}) 
 
 describe('rateLimit middleware', () => {
   beforeEach(() => {
-    // Isolate from any boot-configured shared store; also fake the clock so the
-    // fixed-window reset is deterministic.
     configureRateLimitStore(null);
     vi.useFakeTimers({ now: Date.now() });
   });
@@ -71,15 +64,13 @@ describe('rateLimit middleware', () => {
     const { res, headers } = makeRes();
     await mw(makeReq('10.0.0.2'), res, next);
 
-    expect(next).toHaveBeenCalledTimes(2); // third must NOT proceed
+    expect(next).toHaveBeenCalledTimes(2);
     expect(res.statusCode).toBe(429);
     expect(res.body).toEqual({ error: 'slow down', status: 429 });
     expect(Number(headers['Retry-After'])).toBeGreaterThanOrEqual(1);
   });
 
   it('keys on the trusted req.ip and ignores a spoofed X-Forwarded-For', async () => {
-    // req.ip is what Express derives from `trust proxy`; the raw header must not
-    // let an attacker mint a fresh bucket per request to evade the limit.
     const mw = rateLimit({ windowMs: 60_000, max: 1 });
     const next = vi.fn();
 
@@ -87,7 +78,6 @@ describe('rateLimit middleware', () => {
     const blocked = makeRes();
     await mw(makeReq('203.0.113.9', { forwarded: '9.9.9.9' }), blocked.res, next);
 
-    // Same real IP, different forged header -> still the same bucket -> blocked.
     expect(blocked.res.statusCode).toBe(429);
     expect(next).toHaveBeenCalledTimes(1);
   });
@@ -97,10 +87,7 @@ describe('rateLimit middleware', () => {
     const mw = rateLimit({ windowMs: 60_000, max: 1, name: 'auth' });
     const next = vi.fn();
 
-    // Consume the per-IP budget.
     await mw(makeReq('198.51.100.1'), makeRes().res, next);
-    // A different client on the same IP but authenticated has its own budget, so
-    // it is not blocked by the IP bucket being used up.
     const userRes = makeRes();
     await mw(makeReq('198.51.100.1', { token }), userRes.res, next);
 
@@ -167,7 +154,6 @@ describe('rateLimit middleware', () => {
     await upload(makeReq('10.0.0.7'), second.res, next);
     expect(second.res.statusCode).toBe(429);
 
-    // The general tier has its own namespace -> unaffected by the upload bucket.
     const gen = makeRes();
     await general(makeReq('10.0.0.7'), gen.res, next);
     expect(gen.res.statusCode).toBe(200);

@@ -12,7 +12,6 @@ const webhookSigner: WebhookCryptoSigner = webhookService;
 
 router.use(authenticate);
 
-// List webhooks
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const webhooks = await db.query(
@@ -28,7 +27,6 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Create webhook
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const { url, events, description } = req.body;
@@ -62,7 +60,6 @@ router.post('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Update webhook
 router.patch('/:id', async (req: AuthRequest, res, next) => {
   try {
     const { url, events, active, description } = req.body;
@@ -107,7 +104,6 @@ router.patch('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Delete webhook
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
     const result = await db.queryOne(
@@ -121,7 +117,6 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Get webhook deliveries
 router.get('/:id/deliveries', async (req: AuthRequest, res, next) => {
   try {
     const webhook = await db.queryOne(
@@ -145,7 +140,6 @@ router.get('/:id/deliveries', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Regenerate webhook secret
 router.post('/:id/secret', async (req: AuthRequest, res, next) => {
   try {
     const newSecret = webhookService.generateSecret();
@@ -160,7 +154,6 @@ router.post('/:id/secret', async (req: AuthRequest, res, next) => {
   }
 });
 
-// List valid event types
 router.get('/events', async (req: AuthRequest, res, next) => {
   try {
     res.json(WEBHOOK_EVENTS);

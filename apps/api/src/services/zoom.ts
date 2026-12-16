@@ -104,9 +104,6 @@ export class ZoomService implements IZoomService {
   }
 
   getAuthUrl(redirectUri: string): string {
-    // No real Zoom app credentials configured -> we cannot start OAuth. Return
-    // an empty URL rather than a fake/mock link so the client shows an honest
-    // "not configured" message instead of a bogus connection.
     const clientId = process.env.ZOOM_CLIENT_ID;
     if (!clientId) return '';
     return `https://zoom.us/oauth/authorize?response_type=code&client_id=${encodeURIComponent(

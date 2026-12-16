@@ -287,7 +287,6 @@ export default function MeetingDetailScreen() {
         )}
       </View>
 
-      {/* Segmented Tab Header */}
       <View style={styles.tabBar}>
         <TouchableOpacity
           style={[styles.tabItem, activeTab === 'summary' && styles.tabItemActive]}
@@ -330,7 +329,6 @@ export default function MeetingDetailScreen() {
       </View>
 
       <ScrollView style={styles.tabContent} contentContainerStyle={styles.scrollContent}>
-        {/* Summary Tab */}
         {activeTab === 'summary' && (
           <View style={styles.summaryContainer}>
             {summary ? (
@@ -383,7 +381,6 @@ export default function MeetingDetailScreen() {
           </View>
         )}
 
-        {/* Action Items Tab */}
         {activeTab === 'actionItems' && (
           <View style={styles.actionItemsContainer}>
             <View style={styles.addTaskCard}>
@@ -465,7 +462,6 @@ export default function MeetingDetailScreen() {
           </View>
         )}
 
-        {/* Transcript Tab */}
         {activeTab === 'transcript' && (
           <View style={styles.transcriptContainer}>
             {transcript.length === 0 ? (
@@ -495,7 +491,6 @@ export default function MeetingDetailScreen() {
         </TouchableOpacity>
       </ScrollView>
 
-      {/* Translation Modal */}
       {showTranslationModal && (
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>

@@ -11,23 +11,13 @@ import {
 
 const db = new Database(config.database);
 
-// Slack is an unreliable third-party dependency, and these were the only
-// outbound API calls still made without a timeout. Every call now carries a
-// bounded timeout, and the idempotent channel-directory read retries transient
-// failures with backoff behind a circuit breaker, so a persistently down Slack
-// fails fast (graceful degradation) instead of stacking hung requests. Message
-// sends are NOT retried: chat.postMessage is not idempotent, so a blind retry
-// risks duplicate notifications.
 const SLACK_TIMEOUT_MS = 8000;
 const slackBreaker = new CircuitBreaker({
   failureThreshold: 5,
   resetTimeoutMs: 30_000,
   isFailure: (err: unknown) => {
     const status = (err as any)?.response?.status;
-    // Explicit HTTP status: only 429/5xx are dependency failures.
     if (typeof status === 'number') return status === 429 || status >= 500;
-    // No HTTP response: count it only if axios actually sent a request (a real
-    // network error / timeout), not our thrown ok:false or a client-side fault.
     return Boolean((err as any)?.request);
   },
 });
@@ -166,8 +156,6 @@ export class SlackService implements ISlackService {
         ),
       {
         attempts: 3,
-        // Never retry while the breaker is open (that just burns backoff); only
-        // retry genuine transient statuses (network / 429 / 5xx).
         retryOn: (err) =>
           !(err instanceof CircuitOpenError) &&
           isRetryableHttpStatus((err as any)?.response?.status),

@@ -27,7 +27,6 @@ router.get('/meeting/:meetingId/pdf', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Check export allowance, then meter the download.
     await usage.assertCanExport(req.userId!);
 
     const [summary, decisions, actionItems, transcript] = await Promise.all([
@@ -72,7 +71,6 @@ router.get('/meeting/:meetingId/docx', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Check export allowance, then meter the download.
     await usage.assertCanExport(req.userId!);
 
     const [summary, decisions, actionItems, transcript] = await Promise.all([

@@ -1,5 +1,3 @@
-// Deterministic minute formatting using plain string rules.
-// No model calls; output is stored as summary.source = 'template'.
 
 export interface MeetingTemplate {
   id: string;
@@ -11,7 +9,6 @@ export interface MeetingTemplate {
   content: string;
 }
 
-// Reusable scaffolds. Free to use; no model call.
 export const MEETING_TEMPLATES: MeetingTemplate[] = [
   {
     id: 'business',
@@ -87,7 +84,6 @@ export interface StructuredMinutes {
   markdown: string;
 }
 
-// Map a written header line (lowercased) to a section name.
 function classifyHeader(line: string): keyof StructuredMinutes | null {
   const h = line.toLowerCase().replace(/:.*$/, '').trim();
   if (/^(summary|overview|recap)$/.test(h)) return 'summary';
@@ -103,7 +99,6 @@ function classifyHeader(line: string): keyof StructuredMinutes | null {
 const BULLET = /^[-*•]\s+(.*)$/;
 const CHECKBOX = /^\[[ xX]\]\s+(.*)$/;
 
-// Parse "@name" and "by/due <date>" out of an action-item line.
 function parseActionItem(raw: string) {
   let task = raw;
   let assignee: string | undefined;
@@ -167,7 +162,6 @@ export function formatMinutesDeterministically(input: {
       continue;
     }
 
-    // Action-item checkbox syntax is recognized anywhere, not just under a header.
     if (!current && trimmed.match(CHECKBOX)) {
       result.actionItems.push(parseActionItem(trimmed.match(CHECKBOX)![1]));
       continue;
@@ -194,7 +188,6 @@ export function formatMinutesDeterministically(input: {
         result.questions.push(text);
         break;
       default:
-        // Unlabeled content: fill discussion (or summary if nothing yet).
         if (result.discussion.length === 0 && !result.summary && !sawAnyHeader) {
           result.summary += (result.summary ? ' ' : '') + text;
         } else {
@@ -203,7 +196,6 @@ export function formatMinutesDeterministically(input: {
     }
   }
 
-  // Derive a one-line executive summary deterministically.
   const first =
     result.summary ||
     result.discussion[0] ||

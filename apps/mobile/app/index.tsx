@@ -19,7 +19,6 @@ export default function IndexScreen() {
           return;
         }
       } catch (e) {
-        // Continue to landing buttons
       } finally {
         setCheckingAuth(false);
       }

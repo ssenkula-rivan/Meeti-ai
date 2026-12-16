@@ -1,12 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-/**
- * config.ts is evaluated for its side effects (it builds the config object and
- * enforces the production JWT guard at import time). To exercise those guards
- * we reset the module registry and re-import with a controlled process.env.
- * There is no committed .env, so dotenv.config() loads nothing and our values
- * win.
- */
 const SNAPSHOT = { ...process.env };
 
 async function loadConfig() {

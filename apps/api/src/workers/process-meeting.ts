@@ -83,15 +83,9 @@ export async function processMeeting(meetingId: string): Promise<void> {
   console.log(`Processing meeting ${meetingId}`);
 
   try {
-    // 1. Get meeting
     const meeting = await meetingRepo.findById(meetingId);
     if (!meeting) throw new Error(`Meeting ${meetingId} not found`);
 
-    // Idempotency: a completed meeting must never be re-processed. A redelivery
-    // (duplicate enqueue, queue retry, manual requeue, or the no-Redis direct
-    // fallback) would otherwise re-run paid STT/LLM steps and append duplicate
-    // summaries / decisions / action items, which are INSERT-only. Failed
-    // meetings (status 'failed') remain eligible for re-processing.
     if (meeting.status === 'completed') {
       console.log(`Meeting ${meetingId} already completed; skipping duplicate processing`);
       return;
@@ -99,14 +93,11 @@ export async function processMeeting(meetingId: string): Promise<void> {
 
     await meetingRepo.updateStatus(meetingId, 'processing');
 
-    // Clear any previous failure reason before (re)processing.
     try {
       await db.query(`UPDATE meetings SET metadata = metadata - 'failureReason' WHERE id = $1`, [meetingId]);
     } catch (_) {
-      // non-critical
     }
 
-    // 2. Locate audio file
     const recording = await meetingRepo.getRecordingByMeetingId(meetingId);
     let audioFilePath = '';
 
@@ -125,7 +116,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       }
     }
 
-    // 3. Transcribe audio
     let transcript = await transcriptRepo.findByMeetingId(meetingId);
     if (!transcript) {
       transcript = await transcriptRepo.create(meetingId, config.ai.sttProvider);
@@ -137,7 +127,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       meeting.source_language || undefined,
     );
 
-    // 4. Create speakers if needed
     const existingSpeakers = await transcriptRepo.getSpeakers(meetingId);
     const speakerMap: Record<string, string> = {};
 
@@ -154,8 +143,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       }
     }
 
-    // 5. Save segments
-    // Clean old segments if re-processing
     await db.query('DELETE FROM transcript_segments WHERE transcript_id = $1', [transcript.id]);
 
     const detectedLanguage = transcriptionResult.language || 'en';
@@ -174,16 +161,12 @@ export async function processMeeting(meetingId: string): Promise<void> {
       });
     }
 
-    // Update transcript language
     await db.query('UPDATE transcripts SET language = $1 WHERE id = $2', [detectedLanguage, transcript.id]);
 
-    // Update meeting with detected languages
     await db.query('UPDATE meetings SET detected_languages = $1 WHERE id = $2', [Array.from(uniqueLanguages), meetingId]);
 
     await transcriptRepo.updateStatus(transcript.id, 'completed');
 
-    // Meter AI usage once per meeting; dedupe key prevents double-charging.
-    // Duration prefers stored length, then last segment end, then recording.
     const meteredSeconds =
       meeting.duration_seconds ||
       (transcriptionResult.segments.length
@@ -193,18 +176,15 @@ export async function processMeeting(meetingId: string): Promise<void> {
     try {
       await usage.meterTranscription(meeting.user_id, meetingId, meteredSeconds);
     } catch (meterErr) {
-      // Metering failure must not abort the analysis.
       console.error(`Failed to meter transcription usage for ${meetingId}:`, meterErr);
     }
 
-    // 6. Content analysis
     const analysis = await analyzer.analyzeMeeting(
       transcriptionResult.text,
       meeting.meeting_type,
       meeting.title
     );
 
-    // 7. Save summary
     await actionItemRepo.createSummary(
       meetingId,
       analysis.summary,
@@ -213,7 +193,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       analysis.keyPoints
     );
 
-    // 8. Save decisions
     for (const decision of analysis.decisions) {
       await actionItemRepo.createDecision(
         meetingId,
@@ -222,7 +201,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       );
     }
 
-    // 9. Save risks
     for (const risk of analysis.risks) {
       await db.query(
         'INSERT INTO meeting_risks (meeting_id, risk) VALUES ($1, $2)',
@@ -230,7 +208,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       );
     }
 
-    // 10. Save follow-ups
     for (const followUp of analysis.followUps) {
       await db.query(
         'INSERT INTO meeting_followups (meeting_id, follow_up) VALUES ($1, $2)',
@@ -238,7 +215,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       );
     }
 
-    // 11. Save action items
     for (const item of analysis.actionItems) {
       await actionItemRepo.create(meetingId, {
         task: item.task,
@@ -249,7 +225,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       });
     }
 
-    // 12. Update Search Index
     try {
       const combinedSearchText = [
         meeting.title,
@@ -273,10 +248,8 @@ export async function processMeeting(meetingId: string): Promise<void> {
       console.warn('Failed to update search index:', searchErr);
     }
 
-    // 13. Update meeting status
     await meetingRepo.updateStatus(meetingId, 'completed');
 
-    // 14. Notify user
     try {
       await notificationService.notifyMeetingComplete(
         meeting.user_id,
@@ -287,7 +260,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       console.warn('Failed to send completion notification:', notifErr);
     }
 
-    // 15. Dispatch webhook event
     try {
       const finalSummary = await db.queryOne(
         'SELECT executive_summary FROM meeting_summaries WHERE meeting_id = $1 ORDER BY created_at DESC LIMIT 1',
@@ -308,7 +280,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
       console.warn('Webhook dispatch failed:', webhookErr);
     }
 
-    // 16. Notify Slack
     try {
       const slackIntegration = await slackNotifier.getIntegration(meeting.user_id);
       if (slackIntegration?.notify_on_complete) {
@@ -337,8 +308,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
     console.error(`Failed to process meeting ${meetingId}:`, error);
     await meetingRepo.updateStatus(meetingId, 'failed');
 
-    // Store the real reason on the meeting so the UI can show something honest
-    // and actionable instead of a generic "processing failed".
     const reason = error instanceof Error ? error.message : String(error);
     try {
       await db.query(
@@ -348,7 +317,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
         [meetingId, reason.slice(0, 500)]
       );
     } catch (_) {
-      // non-critical
     }
 
     const meeting = await meetingRepo.findById(meetingId);
@@ -360,7 +328,6 @@ export async function processMeeting(meetingId: string): Promise<void> {
           meeting.title
         );
       } catch (e) {
-        // ignore notification error
       }
     }
 
@@ -375,10 +342,6 @@ export async function queueMeeting(meetingId: string): Promise<void> {
         'process-meeting',
         { meetingId },
         {
-          // Deterministic job id collapses duplicate/concurrent enqueues for the
-          // same meeting into a single job (e.g. a double-submitted import).
-          // Removing finished jobs keeps the id free so a legitimate later
-          // re-queue is not permanently blocked by a retained job id.
           jobId: `meeting:${meetingId}`,
           removeOnComplete: true,
           removeOnFail: true,
@@ -390,7 +353,6 @@ export async function queueMeeting(meetingId: string): Promise<void> {
     }
   }
 
-  // Direct asynchronous execution when the queue is unavailable
   setImmediate(async () => {
     try {
       await processMeeting(meetingId);

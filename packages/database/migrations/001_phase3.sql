@@ -1,6 +1,4 @@
--- Phase 3 Migration: Webhooks, API Keys, Slack Integration
 
--- API Keys for Public API access
 CREATE TABLE IF NOT EXISTS api_keys (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -19,7 +17,6 @@ CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
 CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
 CREATE INDEX IF NOT EXISTS idx_api_keys_org ON api_keys(organization_id);
 
--- Webhooks
 CREATE TABLE IF NOT EXISTS webhooks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -37,7 +34,6 @@ CREATE TABLE IF NOT EXISTS webhooks (
 CREATE INDEX IF NOT EXISTS idx_webhooks_user ON webhooks(user_id);
 CREATE INDEX IF NOT EXISTS idx_webhooks_org ON webhooks(organization_id);
 
--- Webhook delivery logs
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   webhook_id UUID REFERENCES webhooks(id) ON DELETE CASCADE,
@@ -54,7 +50,6 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_webhook ON webhook_deliveries(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_status ON webhook_deliveries(status, next_retry_at);
 
--- Slack integrations
 CREATE TABLE IF NOT EXISTS slack_integrations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -75,7 +70,6 @@ CREATE TABLE IF NOT EXISTS slack_integrations (
 CREATE INDEX IF NOT EXISTS idx_slack_integrations_user ON slack_integrations(user_id);
 CREATE INDEX IF NOT EXISTS idx_slack_integrations_org ON slack_integrations(organization_id);
 
--- Zoom integrations
 CREATE TABLE IF NOT EXISTS zoom_integrations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -91,7 +85,6 @@ CREATE TABLE IF NOT EXISTS zoom_integrations (
 );
 CREATE INDEX IF NOT EXISTS idx_zoom_integrations_user ON zoom_integrations(user_id);
 
--- Meeting folders
 CREATE TABLE IF NOT EXISTS folders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -110,7 +103,6 @@ CREATE TABLE IF NOT EXISTS meeting_folders (
   PRIMARY KEY (meeting_id, folder_id)
 );
 
--- Tags
 CREATE TABLE IF NOT EXISTS tags (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,

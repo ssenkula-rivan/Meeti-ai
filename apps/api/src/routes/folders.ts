@@ -9,7 +9,6 @@ const db = new Database(config.database);
 
 router.use(authenticate);
 
-// List folders
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const folders = await db.query(
@@ -27,7 +26,6 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Create folder
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const { name, color, parentId } = req.body;
@@ -43,7 +41,6 @@ router.post('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Update folder
 router.patch('/:id', async (req: AuthRequest, res, next) => {
   try {
     const { name, color } = req.body;
@@ -61,7 +58,6 @@ router.patch('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Delete folder
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
     const result = await db.queryOne(
@@ -75,7 +71,6 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// List meetings in folder
 router.get('/:id/meetings', async (req: AuthRequest, res, next) => {
   try {
     const folder = await db.queryOne('SELECT * FROM folders WHERE id = $1 AND user_id = $2', [req.params.id, req.userId]);
@@ -95,7 +90,6 @@ router.get('/:id/meetings', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Add meeting to folder
 router.post('/:id/meetings', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId } = req.body;
@@ -117,7 +111,6 @@ router.post('/:id/meetings', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Remove meeting from folder
 router.delete('/:id/meetings/:meetingId', async (req: AuthRequest, res, next) => {
   try {
     await db.query(

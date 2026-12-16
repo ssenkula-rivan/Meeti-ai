@@ -26,7 +26,6 @@ const summaryStore: IMeetingSummaryStore = new ActionItemRepository(db);
 
 router.use(authenticate);
 
-// Ownership guard: another user's note returns 404.
 async function ownNote(userId: string, id: string) {
   const meeting = await meetingRepo.findById(id);
   if (!meeting || meeting.user_id !== userId) {
@@ -59,8 +58,6 @@ const updateSchema = z.object({
   meetingDate: z.string().datetime({ offset: true }).optional().nullable().or(z.literal('')),
 });
 
-// ---- Templates -------------------------------------------------------------
-// Text scaffolding only; does not call any model.
 router.get('/templates', async (req: AuthRequest, res, next) => {
   try {
     const plan = await usage.resolvePlan(req.userId!);
@@ -74,7 +71,6 @@ router.get('/templates', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- List manual notes -----------------------------------------------------
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const notes = await db.query(
@@ -92,12 +88,10 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- Create ----------------------------------------------------------------
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const data = createSchema.parse(req.body);
 
-    // Optional template prefill.
     let content = data.content ?? '';
     let agenda = data.agenda ?? '';
     let objectives = data.objectives ?? '';
@@ -139,7 +133,6 @@ router.post('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- Read one --------------------------------------------------------------
 router.get('/:id', async (req: AuthRequest, res, next) => {
   try {
     const meeting = await ownNote(req.userId!, req.params.id);
@@ -156,7 +149,6 @@ router.get('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- Update ----------------------------------------------------------------
 router.patch('/:id', async (req: AuthRequest, res, next) => {
   try {
     await ownNote(req.userId!, req.params.id);
@@ -179,7 +171,6 @@ router.patch('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- Delete ----------------------------------------------------------------
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
     await ownNote(req.userId!, req.params.id);
@@ -190,7 +181,6 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- Participants ----------------------------------------------------------
 const participantSchema = z.object({
   name: z.string().min(1).max(255),
   email: z.string().email().optional(),
@@ -226,9 +216,6 @@ router.delete('/:id/participants/:participantId', async (req: AuthRequest, res, 
   }
 });
 
-// ---- Format into minutes (no model) ----------------------------------------
-// Organizes typed text into sections with string rules and stores it as
-// source='template'.
 router.post('/:id/format', async (req: AuthRequest, res, next) => {
   try {
     const meeting = await ownNote(req.userId!, req.params.id);
@@ -245,7 +232,6 @@ router.post('/:id/format', async (req: AuthRequest, res, next) => {
       meetingDate: meeting.meeting_date,
     });
 
-    // Store the formatted minutes as the meeting summary.
     await summaryStore.createSummary(
       req.params.id,
       structured.markdown,
@@ -261,7 +247,6 @@ router.post('/:id/format', async (req: AuthRequest, res, next) => {
   }
 });
 
-// ---- Markdown export of manual notes ---------------------------------------
 router.get('/:id/export/markdown', async (req: AuthRequest, res, next) => {
   try {
     const meeting = await ownNote(req.userId!, req.params.id);

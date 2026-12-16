@@ -1,27 +1,20 @@
--- Monetization enforcement + free manual notes. Additive, safe to re-run.
 
--- Usage metering with a dedupe key to avoid double-charging.
 ALTER TABLE usage_records ADD COLUMN IF NOT EXISTS dedupe_key TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_dedupe_key
   ON usage_records (dedupe_key) WHERE dedupe_key IS NOT NULL;
--- Index for monthly allowance lookups.
 CREATE INDEX IF NOT EXISTS idx_usage_user_resource_period
   ON usage_records (user_id, resource_type, recorded_at DESC);
 
--- Summary provenance: ai, template, or manual.
 ALTER TABLE meeting_summaries ADD COLUMN IF NOT EXISTS source VARCHAR(20) DEFAULT 'ai';
 
--- Free manual notes: a meeting can be typed content only.
 ALTER TABLE meetings ADD COLUMN IF NOT EXISTS content TEXT;
 ALTER TABLE meetings ADD COLUMN IF NOT EXISTS agenda TEXT;
 ALTER TABLE meetings ADD COLUMN IF NOT EXISTS objectives TEXT;
 ALTER TABLE meetings ADD COLUMN IF NOT EXISTS meeting_date TIMESTAMPTZ;
 
--- Index for manual-note listing.
 CREATE INDEX IF NOT EXISTS idx_meetings_user_content
   ON meetings (user_id, created_at DESC) WHERE content IS NOT NULL;
 
--- Refresh plan limits/features. Read server-side only.
 INSERT INTO plans (id, name, slug, price_monthly, price_annual, limits, features, active) VALUES
   ('550e8400-e29b-41d4-a716-446655440000', 'Free', 'free', 0, 0,
    '{"transcriptionMinutes": 60, "storageGB": 1, "meetings": 10, "exports": 5, "aiTokens": 100000, "teamMembers": 1, "manualNotes": "unlimited", "templates": "basic"}',

@@ -98,7 +98,6 @@ export class StorageService implements IStorageService {
 
   async getSignedDownloadUrl(key: string, expiresIn: number = 3600): Promise<string> {
     if (this.useLocal) {
-      // For local storage, return a file:// URL or relative path
       const localPath = path.join(this.localStoragePath, key);
       if (fs.existsSync(localPath)) {
         return `file://${localPath}`;
@@ -127,7 +126,6 @@ export class StorageService implements IStorageService {
     const key = this.generateKey(userId, meetingId, filename);
 
     if (this.useLocal) {
-      // For local storage, return a placeholder URL (client would need different handling)
       return { url: `local://${key}`, key };
     }
 
@@ -146,11 +144,6 @@ export class StorageService implements IStorageService {
     return { url, key };
   }
 
-  /**
-   * Delete every stored object under a key prefix (e.g. `users/<id>/`).
-   * Used for meeting/account data removal so audio files do not linger in S3.
-   * Returns the number of objects deleted.
-   */
   async deleteByPrefix(prefix: string): Promise<number> {
     if (this.useLocal) {
       const dir = path.join(this.localStoragePath, prefix);

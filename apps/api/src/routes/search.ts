@@ -8,7 +8,6 @@ const db = new Database(config.database);
 
 router.use(authenticate);
 
-// Full-text search across meetings, transcripts, summaries, action items
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const { q, type, limit = '20', offset = '0' } = req.query as Record<string, string>;
@@ -21,7 +20,6 @@ router.get('/', async (req: AuthRequest, res, next) => {
     const pageLimit = Math.min(parseInt(limit) || 20, 100);
     const pageOffset = parseInt(offset) || 0;
 
-    // Normalise to tsquery
     const tsQuery = searchTerm.split(/\s+/).filter(Boolean).map(w => `${w}:*`).join(' & ');
 
     const rows = await db.query(
@@ -66,7 +64,6 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Search action items only
 router.get('/action-items', async (req: AuthRequest, res, next) => {
   try {
     const { q, status, limit = '20', offset = '0' } = req.query as Record<string, string>;
@@ -105,13 +102,11 @@ router.get('/action-items', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Rebuild search index for a user's meetings (called after meeting processing)
 router.post('/reindex', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId } = req.body;
 
     if (meetingId) {
-      // Reindex specific meeting
       const meeting = await db.queryOne(
         'SELECT * FROM meetings WHERE id = $1 AND user_id = $2',
         [meetingId, req.userId]
@@ -124,7 +119,6 @@ router.post('/reindex', async (req: AuthRequest, res, next) => {
       return res.json({ success: true, indexed: 1 });
     }
 
-    // Reindex all user meetings
     const meetings = await db.query(
       'SELECT id FROM meetings WHERE user_id = $1',
       [req.userId]

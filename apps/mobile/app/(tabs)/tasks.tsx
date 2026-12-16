@@ -17,11 +17,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme, type Colors } from '../../theme';
 import { actionItemsApi, meetingsApi, authApi, type ActionItem, type Meeting } from '../../lib/api';
 
-/* Action items (Tasks) for mobile — mirrors the web "Action items" screen:
-   metric summary, Open / Assigned to me / Completed tabs, a task list with
-   complete-toggle + status/priority badges, and an add-item modal. Backed by
-   the live API (GET /action-items/user, PATCH /action-items/:id,
-   POST /action-items). Styled to the app's blue theme. */
 
 type TabKey = 'open' | 'mine' | 'completed';
 
@@ -190,7 +185,6 @@ export default function TasksScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Metrics */}
       <View style={styles.metricsRow}>
         <MetricTile colors={colors} icon="list-outline" value={openItems.length} label="Open" tone={colors.primary} />
         <MetricTile colors={colors} icon="today-outline" value={dueToday} label="Due today" tone={colors.warning} />
@@ -198,7 +192,6 @@ export default function TasksScreen() {
         <MetricTile colors={colors} icon="checkmark-done-outline" value={completedItems.length} label="Completed" tone={colors.success} />
       </View>
 
-      {/* Search */}
       <View style={styles.searchBar}>
         <Ionicons name="search" size={18} color={colors.textMuted} style={styles.searchIcon} />
         <TextInput
@@ -215,7 +208,6 @@ export default function TasksScreen() {
         )}
       </View>
 
-      {/* Tabs */}
       <View style={styles.tabRow}>
         {tabs.map((t) => {
           const active = tab === t.key;
@@ -303,14 +295,12 @@ export default function TasksScreen() {
         }}
       />
 
-      {/* Floating add button */}
       {meetings.length > 0 && (
         <TouchableOpacity style={styles.fab} onPress={() => setShowAdd(true)} activeOpacity={0.85}>
           <Ionicons name="add" size={26} color={colors.onPrimary} />
         </TouchableOpacity>
       )}
 
-      {/* Add modal */}
       <Modal visible={showAdd} transparent animationType="slide" onRequestClose={() => setShowAdd(false)}>
         <Pressable style={styles.overlay} onPress={() => setShowAdd(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>

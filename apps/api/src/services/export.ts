@@ -34,17 +34,14 @@ export class ExportService implements IExportService {
         doc.on('end', () => resolve(Buffer.concat(chunks)));
         doc.on('error', reject);
 
-        // Title
         doc.fontSize(24).font('Helvetica-Bold').text(meeting.title || 'Meeting Notes', { align: 'center' });
         doc.moveDown();
 
-        // Metadata
         doc.fontSize(10).font('Helvetica').text(`Date: ${new Date(meeting.created_at || Date.now()).toLocaleDateString()}`);
         doc.text(`Duration: ${Math.round((meeting.duration_seconds || 0) / 60)} minutes`);
         doc.text(`Status: ${meeting.status || 'Completed'}`);
         doc.moveDown();
 
-        // Executive Summary
         if (summary?.executive_summary) {
           doc.fontSize(14).font('Helvetica-Bold').text('Executive Summary');
           doc.moveDown(0.5);
@@ -52,7 +49,6 @@ export class ExportService implements IExportService {
           doc.moveDown();
         }
 
-        // Summary
         if (summary?.summary) {
           doc.fontSize(14).font('Helvetica-Bold').text('Summary');
           doc.moveDown(0.5);
@@ -60,7 +56,6 @@ export class ExportService implements IExportService {
           doc.moveDown();
         }
 
-        // Decisions
         if (decisions && decisions.length > 0) {
           doc.fontSize(14).font('Helvetica-Bold').text('Key Decisions');
           doc.moveDown(0.5);
@@ -70,7 +65,6 @@ export class ExportService implements IExportService {
           doc.moveDown();
         }
 
-        // Action Items
         if (actionItems && actionItems.length > 0) {
           doc.fontSize(14).font('Helvetica-Bold').text('Action Items');
           doc.moveDown(0.5);
@@ -83,7 +77,6 @@ export class ExportService implements IExportService {
           doc.moveDown();
         }
 
-        // Transcript
         if (transcript && transcript.length > 0) {
           doc.fontSize(14).font('Helvetica-Bold').text('Transcript');
           doc.moveDown(0.5);
@@ -106,7 +99,6 @@ export class ExportService implements IExportService {
     try {
       const children: any[] = [];
 
-      // Title
       children.push(
         new Paragraph({
           text: meeting.title || 'Meeting Notes',
@@ -116,7 +108,6 @@ export class ExportService implements IExportService {
         })
       );
 
-      // Metadata
       children.push(
         new Paragraph({
           children: [
@@ -141,7 +132,6 @@ export class ExportService implements IExportService {
         })
       );
 
-      // Executive Summary
       if (summary?.executive_summary) {
         children.push(
           new Paragraph({
@@ -156,7 +146,6 @@ export class ExportService implements IExportService {
         );
       }
 
-      // Summary
       if (summary?.summary) {
         children.push(
           new Paragraph({
@@ -171,7 +160,6 @@ export class ExportService implements IExportService {
         );
       }
 
-      // Decisions
       if (decisions && decisions.length > 0) {
         children.push(
           new Paragraph({
@@ -192,7 +180,6 @@ export class ExportService implements IExportService {
         children.push(new Paragraph({ text: '', spacing: { after: 400 } }));
       }
 
-      // Action Items
       if (actionItems && actionItems.length > 0) {
         children.push(
           new Paragraph({
@@ -216,7 +203,6 @@ export class ExportService implements IExportService {
         children.push(new Paragraph({ text: '', spacing: { after: 400 } }));
       }
 
-      // Transcript
       if (transcript && transcript.length > 0) {
         children.push(
           new Paragraph({

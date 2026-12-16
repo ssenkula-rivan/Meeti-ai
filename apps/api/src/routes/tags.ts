@@ -9,7 +9,6 @@ const db = new Database(config.database);
 
 router.use(authenticate);
 
-// List all tags
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const tags = await db.query(
@@ -27,7 +26,6 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Create tag
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const { name, color } = req.body;
@@ -43,7 +41,6 @@ router.post('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Delete tag
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
     const result = await db.queryOne(
@@ -57,7 +54,6 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Add tag to meeting
 router.post('/meetings/:meetingId', async (req: AuthRequest, res, next) => {
   try {
     const { tagId, name, color } = req.body;
@@ -87,7 +83,6 @@ router.post('/meetings/:meetingId', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Remove tag from meeting
 router.delete('/meetings/:meetingId/:tagId', async (req: AuthRequest, res, next) => {
   try {
     await db.query(
@@ -100,7 +95,6 @@ router.delete('/meetings/:meetingId/:tagId', async (req: AuthRequest, res, next)
   }
 });
 
-// Get tags for a meeting
 router.get('/meetings/:meetingId', async (req: AuthRequest, res, next) => {
   try {
     const meeting = await db.queryOne('SELECT id FROM meetings WHERE id = $1 AND user_id = $2', [req.params.meetingId, req.userId]);

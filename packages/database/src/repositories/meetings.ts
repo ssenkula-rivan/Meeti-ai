@@ -12,7 +12,6 @@ export class MeetingRepository implements IMeetingRepository {
         userId,
         data.title,
         data.meeting_type || 'business',
-        // null means auto-detect at transcription time.
         data.source_language ?? null,
         data.output_language || 'en',
         data.recording_quality || 'standard',
@@ -20,7 +19,6 @@ export class MeetingRepository implements IMeetingRepository {
         data.agenda ?? null,
         data.objectives ?? null,
         data.meeting_date ?? null,
-        // Notes with content start as completed; recordings start as draft.
         data.status || (data.content ? 'completed' : 'draft'),
         JSON.stringify(data.metadata ?? {}),
       ]
@@ -82,7 +80,6 @@ export class MeetingRepository implements IMeetingRepository {
   }
 
   async createAudioChunk(recordingId: string, chunkIndex: number, storagePath: string): Promise<AudioChunk> {
-    // Upsert so a re-uploaded chunk overwrites the prior row.
     const result = await this.db.queryOne<AudioChunk>(
       `INSERT INTO audio_chunks (recording_id, chunk_index, storage_path)
        VALUES ($1, $2, $3)

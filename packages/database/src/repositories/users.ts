@@ -26,9 +26,6 @@ export class UserRepository implements IUserRepository {
   }
 
   async delete(id: string): Promise<void> {
-    // All user-owned tables reference users(id) ON DELETE CASCADE, so this
-    // removes meetings, transcripts, recordings rows, action items, folders,
-    // tags, oauth accounts, api keys and webhooks for the user.
     await this.db.query('DELETE FROM users WHERE id = $1', [id]);
   }
 
