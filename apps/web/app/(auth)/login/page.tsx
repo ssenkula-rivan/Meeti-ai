@@ -64,7 +64,7 @@ export default function LoginPage() {
         </Link>
         <div className="flex items-center gap-4">
           <ThemeToggle />
-          <span className="hidden text-sm text-muted-foreground sm:inline">New to iMeet?</span>
+          <span className="hidden text-sm text-muted-foreground sm:inline">New to Meeti?</span>
           <Link href="/register" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:opacity-80">
             Sign up <Icon.Arrow className="h-4 w-4" />
           </Link>
@@ -196,7 +196,7 @@ export default function LoginPage() {
       </div>
 
       <footer className="flex flex-col items-center justify-between gap-3 border-t border-border px-6 py-5 text-sm text-muted-foreground sm:flex-row lg:px-10">
-        <span>© 2026 iMeet</span>
+        <span>© 2026 Meeti</span>
         <div className="flex gap-6">
           <Link href="/privacy" className="hover:text-foreground">Privacy policy</Link>
           <Link href="/terms" className="hover:text-foreground">Terms of service</Link>

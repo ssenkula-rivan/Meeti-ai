@@ -364,7 +364,7 @@ export default function MeetingsPage() {
           ) : (
             <section className="rounded-2xl border border-dashed border-border bg-card p-6">
               <h2 className="text-base font-semibold text-foreground">No meetings yet</h2>
-              <p className="mt-1.5 text-sm text-muted-foreground">Start a recording and iMeet turns it into notes, decisions and next steps.</p>
+              <p className="mt-1.5 text-sm text-muted-foreground">Start a recording and Meeti turns it into notes, decisions and next steps.</p>
               <Link href="/dashboard/meetings/new" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90">
                 <Icon.Plus className="h-4 w-4" /> Start your first meeting
               </Link>

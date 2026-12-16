@@ -326,7 +326,7 @@ export function Sidebar({
       <div className="mt-4 rounded-2xl bg-accent p-4">
         <Icon.Sparkles className="h-5 w-5 text-primary" />
         <p className="mt-2.5 text-sm font-semibold text-foreground">Less notes. More focus.</p>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Let iMeet capture the details while you stay in the conversation.</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Let Meeti capture the details while you stay in the conversation.</p>
         <Link href="/dashboard/ai" className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90">
           Meet your AI assistant
         </Link>
