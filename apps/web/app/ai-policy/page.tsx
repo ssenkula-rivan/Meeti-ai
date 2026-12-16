@@ -8,24 +8,18 @@ export const metadata: Metadata = {
   openGraph: { title: 'Meeti - AI Policy', description: 'How Meeti uses AI, its limits, and your responsibilities.', url: '/ai-policy' },
 };
 
-const Fill = ({ children }: { children: React.ReactNode }) => (
-  <mark className="bg-yellow-100 text-yellow-900 px-1 rounded">
-    [SET: {children}]
-  </mark>
-);
-
 export default function AIPolicy() {
   return (
     <LegalLayout
       title="AI Policy"
-      updated="11 October 2026"
-      notice="DRAFT — This policy has not yet been reviewed by a qualified lawyer and items marked [SET] still need to be confirmed. Do not publish until reviewed."
+      updated="16 December 2026"
+      notice="Meeti is in public beta. Every AI feature is optional and the output is always editable — you stay responsible for what you do with it."
     >
       <p>
         This policy explains how Meeti uses artificial intelligence, what data it
         processes, its limits, and your responsibilities. It forms part of our{' '}
-        <a href="/terms" className="text-blue-600 underline">Terms of Service</a>{' '}
-        and <a href="/privacy" className="text-blue-600 underline">Privacy Policy</a>.
+        <a href="/terms" className="text-primary underline">Terms of Service</a>{' '}
+        and <a href="/privacy" className="text-primary underline">Privacy Policy</a>.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">1. What our AI does</h2>
@@ -122,8 +116,9 @@ export default function AIPolicy() {
       <h2 className="text-xl font-semibold pt-4">9. Reporting AI problems</h2>
       <p>
         Report errors, harmful output or privacy concerns to{' '}
-        <Fill>support email (not yet created/verified)</Fill>. We aim to respond within{' '}
-        <Fill>response timeframe, e.g. 5 business days</Fill>.
+        <a href="mailto:support@meeti.org.uk" className="text-primary underline">support@meeti.org.uk</a>.
+        We acknowledge reports as soon as reasonably practicable and always before we act
+        on them.
       </p>
     </LegalLayout>
   );

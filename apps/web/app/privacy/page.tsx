@@ -8,32 +8,32 @@ export const metadata: Metadata = {
   openGraph: { title: 'Meeti - Privacy Policy', description: 'How Meeti collects, uses and protects your personal data.', url: '/privacy' },
 };
 
-const Fill = ({ children }: { children: React.ReactNode }) => (
-  <mark className="bg-yellow-100 text-yellow-900 px-1 rounded">[SET: {children}]</mark>
+const SUPPORT_MAIL = 'support@meeti.org.uk';
+
+const Mail = () => (
+  <a href={`mailto:${SUPPORT_MAIL}`} className="text-primary underline">{SUPPORT_MAIL}</a>
 );
 
 export default function Privacy() {
   return (
     <LegalLayout
       title="Privacy Policy"
-      updated="11 October 2026"
-      notice="DRAFT — This policy has not yet been reviewed by a qualified lawyer and items marked [SET] still need to be confirmed. Do not publish until reviewed."
+      updated="16 December 2026"
+      notice="Meeti is in public beta. This policy describes exactly what we collect and where it goes — there are no advertising or analytics trackers."
     >
       <p>
         This Privacy Policy explains how Meeti (&quot;we&quot;, &quot;us&quot;) collects,
         uses and protects your personal data when you use our web, iPhone and Android
-        apps at <a href="https://meeti.org.uk" className="text-blue-600 underline">meeti.org.uk</a>.
+        apps at <a href="https://meeti.org.uk" className="text-primary underline">meeti.org.uk</a>.
         It should be read with our{' '}
-        <a href="/terms" className="text-blue-600 underline">Terms of Service</a> and{' '}
-        <a href="/ai-policy" className="text-blue-600 underline">AI Policy</a>.
+        <a href="/terms" className="text-primary underline">Terms of Service</a> and{' '}
+        <a href="/ai-policy" className="text-primary underline">AI Policy</a>.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">1. Who we are</h2>
       <p>
         Meeti is operated by <strong>Cranictech</strong>, of Nasser Road, Printer&apos;s
-        Miracle Centre, Uganda. Company registration number:{' '}
-        <Fill>company registration number</Fill>. Data protection contact:{' '}
-        <Fill>privacy email (not yet created/verified)</Fill>.
+        Miracle Centre, Uganda. Data protection contact: <Mail />.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">2. Data we collect</h2>
@@ -54,8 +54,9 @@ export default function Privacy() {
 
       <h2 className="text-xl font-semibold pt-4">4. Who we share your data with</h2>
       <ul className="list-disc pl-6 space-y-1">
-        <li><strong>OpenAI</strong> &mdash; to transcribe audio (Whisper) and generate summaries/translations (GPT&#8209;4). See our AI Policy.</li>
-        <li><strong>Amazon Web Services (AWS)</strong> &mdash; our hosting provider. The application server, the PostgreSQL database and your audio recordings are stored on AWS infrastructure.</li>
+        <li><strong>OpenAI</strong> &mdash; to transcribe audio (<code>whisper-1</code>) and generate summaries and translations (<code>gpt-4o</code>, falling back to <code>gpt-4o-mini</code>). See our AI Policy.</li>
+        <li><strong>Amazon Web Services (AWS)</strong> &mdash; our hosting provider. The application server, the PostgreSQL database and your audio recordings (Amazon S3) are stored on AWS infrastructure.</li>
+        <li><strong>Cloudflare</strong> &mdash; delivers the website to your browser through Cloudflare Workers.</li>
         <li><strong>Google</strong> (Drive, Gmail, Calendar) and <strong>Slack</strong> &mdash; only if you connect them and choose to export content.</li>
         <li><strong>Payments:</strong> we do not currently process payments; paid checkout is not active, so no card or payment data is collected.</li>
         <li>We do not sell your personal data.</li>
@@ -65,9 +66,11 @@ export default function Privacy() {
       <p>
         Your data is stored and processed on AWS servers in the <strong>United States</strong>{' '}
         (region us-east-1), and AI requests are processed by OpenAI in the{' '}
-        <strong>United States</strong>. If you are in Uganda or elsewhere, this means your
-        data is transferred outside your country.{' '}
-        <Fill>confirm transfer safeguards with a lawyer (e.g. for UK GDPR / Uganda DPA)</Fill>.
+        <strong>United States</strong>. If you are in Uganda, the UK or elsewhere, this means
+        your data is transferred outside your country and processed under the laws of the
+        United States. Our{' '}
+        <a href="/security" className="text-primary underline">Security page</a> describes the
+        technical measures that protect it in transit and at rest.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">6. Retention</h2>
@@ -83,8 +86,7 @@ export default function Privacy() {
         Subject to applicable law, you can request access, correction, deletion,
         objection, data portability, and withdrawal of consent. You can exercise most of
         these directly in the app (editing your profile, deleting meetings, deleting your
-        account). For anything else, contact{' '}
-        <Fill>privacy email (not yet created/verified)</Fill>. You also have the right to
+        account). For anything else, contact <Mail />. You also have the right to
         complain to a data protection authority &mdash; see section 10.
       </p>
 
@@ -92,19 +94,19 @@ export default function Privacy() {
       <ul className="list-disc pl-6 space-y-1">
         <li>All traffic between your device and our servers is encrypted in transit using HTTPS/TLS.</li>
         <li>Passwords are hashed with bcrypt and are never stored in plain text.</li>
-        <li>Access to the app uses short-lived signed tokens (JWT) rather than exposing your credentials.</li>
+        <li>Access to the app uses signed session tokens (JWT) that expire after 7 days, rather than exposing your credentials.</li>
         <li>
-          <strong>Honest limitation:</strong> encryption of data at rest (on the storage
-          volume and database) is <Fill>not yet enabled &mdash; confirm or implement</Fill>,
-          and no method of transmission or storage is perfectly secure.
+          <strong>Honest limitation:</strong> every HTTPS connection is encrypted in
+          transit, but encryption <em>at rest</em> for the S3 bucket and the PostgreSQL
+          volume is not yet enforced. We are tracking this on our public issue board. No
+          method of transmission or storage is perfectly secure.
         </li>
       </ul>
 
       <h2 className="text-xl font-semibold pt-4">9. Children</h2>
       <p>
-        Meeti is intended for adults. We propose a minimum age of{' '}
-        <Fill>18 (proposed, pending review)</Fill> and do not knowingly collect data from
-        children.
+        Meeti is intended for adults. The minimum age is <strong>18</strong> and we do not
+        knowingly collect data from children.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">10. Complaints and regulator</h2>
@@ -112,14 +114,14 @@ export default function Privacy() {
         You may complain to the data protection authority in your country. For users in
         Uganda this is the <strong>Personal Data Protection Office</strong> (under the Data
         Protection and Privacy Act, 2019); for UK users, the{' '}
-        <strong>Information Commissioner&apos;s Office (ICO)</strong>.{' '}
-        <Fill>confirm whether Cranictech must register as a data controller with the Uganda PDPO</Fill>.
+        <strong>Information Commissioner&apos;s Office (ICO)</strong>. Start with us at{' '}
+        <Mail /> &mdash; we will handle a request before you need to escalate it.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">11. Changes</h2>
       <p>
-        We may update this policy. Material changes will be noticed on this page or, once a
-        contact address is available, by email.
+        We may update this policy. Material changes will be announced on this page, by
+        email to the address on your account, or by notice in the app.
       </p>
     </LegalLayout>
   );

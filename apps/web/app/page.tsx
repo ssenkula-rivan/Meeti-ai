@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ThemeToggle } from '@/components/theme';
 import PricingSection from '@/components/landing/pricing';
+import { LogoMark } from '@/components/logo';
 
 export const metadata: Metadata = {
   title: 'Meeti - Turn meetings into actionable notes',
@@ -122,8 +123,8 @@ const USE_CASES = [
 
 const INTEGRATIONS = [
   { icon: VideoIcon, title: 'Meet & schedule', tools: 'Google Calendar · Zoom\nGoogle Meet · Microsoft Teams', body: 'Keep your schedule and conversations connected.' },
-  { icon: SendIcon, title: 'Share & document', tools: 'Slack · Notion', body: 'Bring recaps and decisions to your team’s channels and pages.' },
-  { icon: BlocksIcon, title: 'Act & automate', tools: 'Asana · HubSpot · Zapier', body: 'Turn meeting outcomes into tasks, deal context and workflows.' },
+  { icon: SendIcon, title: 'Share & document', tools: 'Slack · Google Drive\nGoogle Docs · PDF', body: 'Bring recaps and decisions to your team’s channels and folders.' },
+  { icon: BlocksIcon, title: 'Act & automate', tools: 'Webhooks · REST API\nAPI keys', body: 'Send meeting events to your own systems and build on Meeti.' },
 ];
 
 const CONTROL_PRINCIPLES = [
@@ -137,8 +138,8 @@ const FAQS = [
   { q: 'How can I bring a meeting into Meeti?', a: 'Start a meeting, schedule one, join with a link or upload an existing recording. You can also connect your calendar and supported meeting tools.' },
   { q: 'Do I have to connect my calendar?', a: 'No. Calendar access is optional. You can skip it during setup and connect later from Integrations.' },
   { q: 'Will people know a meeting is being recorded?', a: 'Everyone will see when recording starts. Always let participants know and make sure you have the permission you need before recording.' },
-  { q: 'Can my team share meeting outcomes?', a: 'Use your workspace to collaborate on summaries and action items. Connect tools such as Slack, Notion and Asana to keep follow-ups close to the work.' },
-  { q: 'Can I change my plan later?', a: 'Yes. Manage your plan, seats and billing details from Settings → Billing. Monthly and yearly billing options are available.' },
+  { q: 'Can my team share meeting outcomes?', a: 'Use your workspace to collaborate on summaries and action items. Send recaps to Slack, save exports to Google Drive, or push events to your own systems with webhooks.' },
+  { q: 'Can I change my plan later?', a: 'Today Meeti is free to use and no payment is taken. Paid plans are planned; when they launch you will manage the plan, seats and billing from Settings → Billing.' },
 ];
 
 
@@ -154,7 +155,7 @@ function HeroPreviewMock() {
       <div className="flex">
         <div className="hidden w-48 shrink-0 flex-col gap-1 border-r border-slate-100 bg-slate-50 p-4 dark:border-white/5 dark:bg-white/5 sm:flex">
           <div className="mb-3 flex items-center gap-2">
-            <span className="h-6 w-6 rounded-md bg-violet-600" />
+            <LogoMark className="h-6 w-6" />
             <span className="text-sm font-bold text-slate-800 dark:text-white">Meeti</span>
           </div>
           {['Dashboard', 'My meetings', 'Recordings', 'Action items', 'Calendar', 'AI assistant'].map((item, i) => (
@@ -240,13 +241,79 @@ function RecapMock() {
 }
 
 
+const SITE_URL = 'https://meeti.org.uk';
+const SUPPORT_MAIL = 'support@meeti.org.uk';
+
+function JsonLd() {
+  const graph = [
+    {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}/#organization`,
+      name: 'Meeti',
+      url: SITE_URL,
+      email: `mailto:${SUPPORT_MAIL}`,
+      logo: { '@type': 'ImageObject', url: `${SITE_URL}/icon.svg` },
+      description: 'Meeti turns meetings into transcripts, summaries, decisions and action items.',
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: 'Meeti',
+      inLanguage: 'en-GB',
+      publisher: { '@id': `${SITE_URL}/#organization` },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': `${SITE_URL}/#app`,
+      name: 'Meeti',
+      url: SITE_URL,
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web, iOS, Android',
+      description: 'Record or upload a meeting and get a transcript, summary, decisions and action items automatically.',
+      featureList: [
+        'Meeting recording and upload',
+        'AI transcription',
+        'Summaries, decisions and action items',
+        'Search across meetings',
+        'PDF, DOCX and Markdown export',
+        'Google Calendar, Drive and Gmail integration',
+        'Slack and Zoom integration',
+        'Webhooks and REST API',
+      ],
+      offers: [
+        { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD', availability: 'https://schema.org/InStock' },
+        { '@type': 'Offer', name: 'Pro', price: '9.99', priceCurrency: 'USD', availability: 'https://schema.org/PreOrder' },
+        { '@type': 'Offer', name: 'Business', price: '29.99', priceCurrency: 'USD', availability: 'https://schema.org/PreOrder' },
+      ],
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': `${SITE_URL}/#faq`,
+      mainEntity: FAQS.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+  ];
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }) }}
+    />
+  );
+}
+
 export default function Home() {
   return (
     <div className="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <JsonLd />
       <nav className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/80 backdrop-blur dark:border-white/10 dark:bg-slate-950/80">
         <div className="mx-auto flex h-24 max-w-7xl items-center justify-between px-6 lg:px-8">
           <div className="flex items-center gap-2">
-            <img src="/apple-touch-icon.png" alt="Meeti" className="h-8 w-8 rounded-lg object-cover" />
+            <LogoMark className="h-8 w-8" />
             <span className="text-xl font-bold tracking-tight">Meeti</span>
           </div>
           <div className="hidden items-center gap-8 md:flex">
@@ -511,7 +578,7 @@ export default function Home() {
           <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
             <div className="max-w-xs">
               <div className="flex items-center gap-2">
-                <img src="/apple-touch-icon.png" alt="Meeti" className="h-8 w-8 rounded-lg object-cover" />
+                <LogoMark className="h-8 w-8" />
                 <span className="text-xl font-bold tracking-tight">Meeti</span>
               </div>
               <p className="mt-4 text-sm leading-relaxed text-slate-500 dark:text-slate-400">

@@ -6,13 +6,14 @@ import {
   SlackIntegrationManager,
   SlackChannelDirectory,
   SlackMeetingNotifier,
+  SlackReminderNotifier,
 } from '../services/slack';
 import { Database, Queryable } from '@meeti/database';
 import { config } from '../config';
 
 const router = Router();
 const db: Queryable = new Database(config.database);
-const slack: SlackIntegrationManager & SlackChannelDirectory & SlackMeetingNotifier = slackService;
+const slack: SlackIntegrationManager & SlackChannelDirectory & SlackMeetingNotifier & SlackReminderNotifier = slackService;
 
 router.use(authenticate);
 
@@ -136,6 +137,30 @@ router.post('/send', async (req: AuthRequest, res, next) => {
     }, channelId);
 
     res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/remind', async (req: AuthRequest, res, next) => {
+  try {
+    const { channelId } = req.body || {};
+    const integration = await slack.getIntegration(req.userId!);
+    if (!integration) throw new AppError(404, 'Slack is not connected');
+
+    const items = await db.query(
+      `SELECT ai.task, ai.assignee, ai.due_date, m.title AS meeting_title
+       FROM action_items ai
+       LEFT JOIN meetings m ON m.id = ai.meeting_id
+       WHERE m.user_id = $1 AND ai.status IN ('pending', 'in_progress', 'overdue')
+       ORDER BY ai.due_date NULLS LAST
+       LIMIT 50`,
+      [req.userId]
+    );
+    if (!items.length) throw new AppError(404, 'You have no open action items to remind about.');
+
+    await slack.sendActionItemReminder(req.userId!, items, channelId);
+    res.json({ success: true, count: items.length });
   } catch (error) {
     next(error);
   }

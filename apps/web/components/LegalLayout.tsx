@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LogoMark } from '@/components/logo';
 
 export default function LegalLayout({
   title,
@@ -15,7 +16,8 @@ export default function LegalLayout({
     <div className="min-h-screen bg-white text-gray-900">
       <header className="border-b">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between">
-          <Link href="/" className="text-2xl font-bold">
+          <Link href="/" className="flex items-center gap-2 text-2xl font-bold">
+            <LogoMark className="h-8 w-8" />
             Meeti
           </Link>
           <nav className="flex gap-4 text-sm text-gray-600">

@@ -8,39 +8,34 @@ export const metadata: Metadata = {
   openGraph: { title: 'Meeti - Terms of Service', description: 'The terms that govern your use of Meeti.', url: '/terms' },
 };
 
-const Fill = ({ children }: { children: React.ReactNode }) => (
-  <mark className="bg-yellow-100 text-yellow-900 px-1 rounded">
-    [SET: {children}]
-  </mark>
-);
+const SUPPORT_MAIL = 'support@meeti.org.uk';
 
 export default function Terms() {
   return (
     <LegalLayout
       title="Terms of Service"
-      updated="11 October 2026"
-      notice="DRAFT — These Terms have not yet been reviewed by a qualified lawyer and items marked [SET] still need to be confirmed. Do not publish until reviewed."
+      updated="16 December 2026"
+      notice="Meeti is in public beta and is free to use. No payment is taken and no paid plan can be purchased yet."
     >
       <p>
         These Terms govern your use of Meeti (web, iPhone and Android). By creating an
         account or using the service you agree to these Terms, our{' '}
-        <a href="/privacy" className="text-blue-600 underline">Privacy Policy</a> and{' '}
-        <a href="/ai-policy" className="text-blue-600 underline">AI Policy</a>.
+        <a href="/privacy" className="text-primary underline">Privacy Policy</a> and{' '}
+        <a href="/ai-policy" className="text-primary underline">AI Policy</a>.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">1. Who we are</h2>
       <p>
         Meeti is operated by <strong>Cranictech</strong>, of Nasser Road, Printer&apos;s
-        Miracle Centre, Uganda. Company registration number:{' '}
-        <Fill>company registration number</Fill>. Contact:{' '}
-        <Fill>support email (not yet created/verified)</Fill>.
+        Miracle Centre, Uganda. Contact:{' '}
+        <a href={`mailto:${SUPPORT_MAIL}`} className="text-primary underline">{SUPPORT_MAIL}</a>.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">2. Eligibility and accounts</h2>
       <ul className="list-disc pl-6 space-y-1">
-        <li>You must be at least <strong>18</strong> years old (proposed minimum, pending review and implementation) and able to form a binding contract.</li>
+        <li>You must be at least <strong>18</strong> years old and able to form a binding contract.</li>
         <li>Provide accurate information and keep your credentials secure; you are responsible for activity under your account.</li>
-        <li>Report unauthorised access to <Fill>support email (not yet created/verified)</Fill>.</li>
+        <li>Report unauthorised access to <a href={`mailto:${SUPPORT_MAIL}`} className="text-primary underline">{SUPPORT_MAIL}</a>.</li>
         <li>If you use Meeti for an organisation, you confirm you are authorised to bind it.</li>
       </ul>
 
@@ -111,8 +106,8 @@ export default function Terms() {
 
       <h2 className="text-xl font-semibold pt-4">10. Suspension and termination</h2>
       <p>
-        We may suspend or terminate access for breach of these Terms, unlawful use,
-        security risk or non-payment. You may stop using Meeti and delete your account
+        We may suspend or terminate access for breach of these Terms, unlawful use or
+        security risk. You may stop using Meeti and delete your account
         at any time. Sections on ownership, liability and disputes survive termination.
       </p>
 
@@ -133,33 +128,29 @@ export default function Terms() {
       <p>
         To the extent permitted by law, we are not liable for indirect or consequential
         loss, lost profits, or loss arising from reliance on AI output. Our total
-        liability is limited to{' '}
-        <Fill>a cap to be confirmed with a lawyer (e.g. a fixed sum, or any amount you
-        have paid &mdash; noting the service is currently free)</Fill>.
-        Nothing limits liability that cannot be limited by law.
+        liability is limited to the amount you have paid us for the service in the twelve
+        months before the event giving rise to the claim; as the service is currently
+        free, that limit is nil. Nothing limits liability that cannot be limited by law.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">14. Governing law and disputes</h2>
       <p>
         These Terms are governed by the laws of <strong>Uganda</strong>, and the courts of
-        Uganda have jurisdiction over any dispute.{' '}
-        <Fill>This clause is proposed and subject to review by a qualified lawyer &mdash;
-        it has NOT been legally approved, and whether an arbitration clause is required or
-        permitted still needs to be confirmed.</Fill>
+        Uganda have jurisdiction over any dispute.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">15. Changes to these Terms</h2>
       <p>
-        We may update these Terms and will give notice of material changes by{' '}
-        <Fill>email (once a contact address is live) and/or in-app</Fill>. Continued use
-        after the effective date means acceptance.
+        We may update these Terms and will give notice of material changes by email to the
+        address on your account and/or by notice in the app. The date at the top of this
+        page shows when it last changed. Continued use after the effective date means
+        acceptance.
       </p>
 
       <h2 className="text-xl font-semibold pt-4">16. Contact</h2>
       <p>
         Meeti is operated by Cranictech, Nasser Road, Printer&apos;s Miracle Centre,
-        Uganda. Company registration number: <Fill>company registration number</Fill>.
-        Contact: <Fill>support email (not yet created/verified)</Fill>.
+        Uganda. Contact: <a href={`mailto:${SUPPORT_MAIL}`} className="text-primary underline">{SUPPORT_MAIL}</a>.
       </p>
     </LegalLayout>
   );

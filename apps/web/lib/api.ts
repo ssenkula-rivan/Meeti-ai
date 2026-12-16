@@ -504,7 +504,7 @@ export const slackApi = {
     api.get<Array<{ id: string; name: string; isPrivate: boolean; memberCount?: number }>>('/slack/channels'),
 
   sendMeetingNotes: (meetingId: string, channelId?: string) =>
-    api.post<{ success: boolean }>('/slack/share/' + meetingId, { channelId }),
+    api.post<{ success: boolean }>('/slack/send', { meetingId, channelId }),
 
   sendReminders: (channelId?: string) =>
     api.post<{ success: boolean; count: number }>('/slack/remind', { channelId }),
@@ -514,7 +514,7 @@ export const slackApi = {
     notifyOnActionItems?: boolean;
     defaultChannelId?: string;
     defaultChannelName?: string;
-  }) => api.post('/slack/settings', settings),
+  }) => api.patch('/slack/settings', settings),
 };
 
 export const zoomApi = {

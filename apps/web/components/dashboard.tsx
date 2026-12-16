@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { actionItemsApi, type UserProfileResponse } from '@/lib/api';
+import { LogoMark } from '@/components/logo';
 
 
 const ProfileContext = createContext<UserProfileResponse | null>(null);
@@ -288,7 +289,7 @@ export function Sidebar({
   return (
     <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col border-r border-border bg-card px-4 py-6 lg:flex">
       <div className="flex items-center gap-2.5 px-1">
-        <img src="/apple-touch-icon.png" alt="Meeti" className="h-9 w-9 rounded-xl object-cover" />
+        <LogoMark className="h-9 w-9" />
         <span className="text-xl font-bold tracking-tight text-foreground">Meeti</span>
       </div>
 

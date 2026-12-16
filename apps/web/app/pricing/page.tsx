@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { LogoMark } from '@/components/logo';
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -57,8 +58,8 @@ export default function Pricing() {
     <div className="min-h-screen bg-white text-gray-900">
       <header className="border-b">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between">
-          <Link href="/" className="text-2xl font-bold">Meeti</Link>
-          <Link href="/register" className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm">Start Free</Link>
+          <Link href="/" className="flex items-center gap-2 text-2xl font-bold"><LogoMark className="h-8 w-8" />Meeti</Link>
+          <Link href="/register" className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:opacity-90">Start Free</Link>
         </div>
       </header>
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-12">
@@ -77,7 +78,7 @@ export default function Pricing() {
               <div className="text-sm text-gray-500 mb-4">{p.note}</div>
               <ul className="space-y-2 text-sm text-gray-700">
                 {p.features.map((f) => (
-                  <li key={f} className="flex gap-2"><span className="text-blue-600">•</span>{f}</li>
+                  <li key={f} className="flex gap-2"><span className="text-primary">•</span>{f}</li>
                 ))}
               </ul>
             </div>
