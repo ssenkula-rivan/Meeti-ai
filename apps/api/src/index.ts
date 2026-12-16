@@ -25,6 +25,7 @@ import { foldersRouter } from './routes/folders';
 import { tagsRouter } from './routes/tags';
 import { publicApiRouter } from './routes/public-api';
 import { zoomRouter } from './routes/zoom';
+import { buildInfo, capabilities } from './lib/build-info';
 
 const rateLimitStore = configureFromRedis();
 
@@ -54,7 +55,12 @@ app.use(
 );
 
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    build: buildInfo(),
+    capabilities: capabilities(),
+  });
 });
 
 app.get('/ready', async (req, res) => {
