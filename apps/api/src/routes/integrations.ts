@@ -12,7 +12,6 @@ const meetingRepo = new MeetingRepository(db);
 
 router.use(authenticate);
 
-// Get integration status
 router.get('/google/status', async (req: AuthRequest, res, next) => {
   try {
     const status = await googleService.getIntegrationStatus(req.userId!);
@@ -22,7 +21,6 @@ router.get('/google/status', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Save meeting notes to Google Drive
 router.post('/google/drive/save', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId, format } = req.body;
@@ -39,13 +37,11 @@ router.post('/google/drive/save', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Check if user has Drive scope
     const status = await googleService.getIntegrationStatus(req.userId!);
     if (!status.canUseDrive) {
       throw new AppError(400, 'Google Drive permission not granted. Please reconnect your Google account with Drive access.');
     }
 
-    // Generate meeting notes content
     const [summary, actionItems, transcript] = await Promise.all([
       db.queryOne('SELECT * FROM meeting_summaries WHERE meeting_id = $1 ORDER BY created_at DESC LIMIT 1', [meetingId]),
       db.query('SELECT * FROM action_items WHERE meeting_id = $1 ORDER BY created_at ASC', [meetingId]),
@@ -95,7 +91,6 @@ router.post('/google/drive/save', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Send meeting notes via Gmail
 router.post('/google/gmail/send', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId, recipients, subject, message } = req.body;
@@ -112,13 +107,11 @@ router.post('/google/gmail/send', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Check if user has Gmail scope
     const status = await googleService.getIntegrationStatus(req.userId!);
     if (!status.canUseGmail) {
       throw new AppError(400, 'Gmail permission not granted. Please reconnect your Google account with Gmail access.');
     }
 
-    // Generate email content
     const [summary, actionItems] = await Promise.all([
       db.queryOne('SELECT * FROM meeting_summaries WHERE meeting_id = $1 ORDER BY created_at DESC LIMIT 1', [meetingId]),
       db.query('SELECT * FROM action_items WHERE meeting_id = $1 ORDER BY created_at ASC', [meetingId]),
@@ -159,7 +152,6 @@ router.post('/google/gmail/send', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Create calendar event for meeting
 router.post('/google/calendar/create', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId, title, description, startTime, endTime, attendees } = req.body;
@@ -176,7 +168,6 @@ router.post('/google/calendar/create', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Check if user has Calendar scope
     const status = await googleService.getIntegrationStatus(req.userId!);
     if (!status.canUseCalendar) {
       throw new AppError(400, 'Google Calendar permission not granted. Please reconnect your Google account with Calendar access.');
@@ -198,7 +189,6 @@ router.post('/google/calendar/create', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Attach meeting notes to existing calendar event
 router.post('/google/calendar/attach', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId, calendarEventId } = req.body;
@@ -215,13 +205,11 @@ router.post('/google/calendar/attach', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Check if user has Calendar scope
     const status = await googleService.getIntegrationStatus(req.userId!);
     if (!status.canUseCalendar) {
       throw new AppError(400, 'Google Calendar permission not granted. Please reconnect your Google account with Calendar access.');
     }
 
-    // Generate notes content
     const [summary, actionItems] = await Promise.all([
       db.queryOne('SELECT * FROM meeting_summaries WHERE meeting_id = $1 ORDER BY created_at DESC LIMIT 1', [meetingId]),
       db.query('SELECT * FROM action_items WHERE meeting_id = $1 ORDER BY created_at ASC', [meetingId]),

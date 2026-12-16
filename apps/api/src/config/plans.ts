@@ -1,5 +1,3 @@
-// Plan defaults. Authoritative limits live in the `plans` DB table and are
-// enforced in apps/api/src/services/usage.ts.
 export const PLANS = {
   free: {
     id: 'free',
@@ -17,7 +15,6 @@ export const PLANS = {
       manualNotes: 'unlimited' as const,
       templates: 'basic' as const,
     },
-    // Manual notes/templates are free; AI is a trial when configured.
     features: [
       'Unlimited manual meeting notes',
       'Basic templates (business, team, client)',

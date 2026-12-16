@@ -25,11 +25,10 @@ const db: Queryable = new Database(config.database);
 const usage = getUsageService(db);
 const meetingStore: IMeetingReader & IAudioRecordingStore = new MeetingRepository(db);
 
-// Configure multer for local file uploads
 const upload = multer.default({
   dest: 'uploads/temp/',
   limits: {
-    fileSize: 200 * 1024 * 1024, // 200MB max
+    fileSize: 200 * 1024 * 1024,
   },
 });
 
@@ -54,7 +53,6 @@ router.post('/meeting/:meetingId/chunk', async (req: AuthRequest, res, next) => 
       `chunk-${chunkIndex}.webm`
     );
 
-    // If using local storage, client should upload directly to a different endpoint
     res.json({ uploadUrl: url, storageKey: key, useLocal: url.startsWith('local://') });
   } catch (error) {
     next(error);
@@ -74,7 +72,6 @@ router.post('/meeting/:meetingId/chunk/complete', async (req: AuthRequest, res, 
       throw new AppError(403, 'Access denied');
     }
 
-    // Get or create recording
     let recording = await db.queryOne<any>(
       'SELECT * FROM recordings WHERE meeting_id = $1',
       [meetingId]
@@ -92,11 +89,9 @@ router.post('/meeting/:meetingId/chunk/complete', async (req: AuthRequest, res, 
   }
 });
 
-// Direct file upload endpoint for local storage
 router.post('/meeting/:meetingId/chunk/direct', (req: any, res: any, next: any) => {
   upload.single('audio')(req, res, (err: any) => {
     if (err) return next(err);
-    // Continue with the handler
     handleDirectUpload(req, res, next);
   });
 });
@@ -129,10 +124,8 @@ async function handleDirectUpload(req: AuthRequest, res: any, next: any) {
       require('fs').readFileSync(req.file.path)
     );
 
-    // Clean up temp file
     require('fs').unlinkSync(req.file.path);
 
-    // Get or create recording
     let recording = await db.queryOne<any>(
       'SELECT * FROM recordings WHERE meeting_id = $1',
       [meetingId]
@@ -144,8 +137,6 @@ async function handleDirectUpload(req: AuthRequest, res: any, next: any) {
 
     await meetingStore.createAudioChunk(recording.id, parseInt(chunkIndex), key);
 
-    // Persist the user's chosen spoken language so the worker can transcribe
-    // with it instead of relying on automatic detection.
     const language = (req.body.language || '').trim();
     if (language && language !== 'auto') {
       await db.query('UPDATE meetings SET source_language = $1 WHERE id = $2', [language, meetingId]);
@@ -157,7 +148,6 @@ async function handleDirectUpload(req: AuthRequest, res: any, next: any) {
   }
 }
 
-// Single complete audio file upload - stores file, saves recording, triggers processing queue
 router.post('/meeting/:meetingId/upload', (req: any, res: any, next: any) => {
   upload.single('audio')(req, res, (err: any) => {
     if (err) return next(err);
@@ -187,10 +177,8 @@ async function handleFullUpload(req: AuthRequest, res: any, next: any) {
       fs.readFileSync(req.file.path)
     );
 
-    // Clean temp file
     try { fs.unlinkSync(req.file.path); } catch (_) {}
 
-    // Upsert recording record
     let recording = await db.queryOne<any>(
       'SELECT * FROM recordings WHERE meeting_id = $1',
       [meetingId]
@@ -206,16 +194,13 @@ async function handleFullUpload(req: AuthRequest, res: any, next: any) {
 
     await meetingStore.createAudioChunk(recording.id, 0, key);
 
-    // Save the chosen spoken language before queueing.
     const language = (req.body.language || '').trim();
     if (language && language !== 'auto') {
       await db.query('UPDATE meetings SET source_language = $1 WHERE id = $2', [language, meetingId]);
     }
 
-    // Gate AI spend before queueing.
     await usage.assertCanProcessRecording(req.userId!, 0);
 
-    // Queue for processing
     await queueMeeting(meetingId);
 
     res.json({ success: true, storageKey: key });

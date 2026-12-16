@@ -12,7 +12,6 @@ const meetingRepo = new MeetingRepository(db);
 
 router.use(authenticate);
 
-// Get Zoom connection status
 router.get('/status', async (req: AuthRequest, res, next) => {
   try {
     const integration = await zoomService.getIntegration(req.userId!);
@@ -30,15 +29,12 @@ router.get('/status', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Get Zoom OAuth URL
 router.get('/auth-url', (req: AuthRequest, res) => {
   const redirectUri = (req.query.redirectUri as string) || 'http://localhost:3001/dashboard/integrations';
   const url = zoomService.getAuthUrl(redirectUri);
-  // url is empty when ZOOM_CLIENT_ID is not configured server-side.
   res.json({ url, configured: Boolean(url) });
 });
 
-// Connect Zoom via OAuth code
 router.post('/connect', async (req: AuthRequest, res, next) => {
   try {
     const { code, redirectUri } = req.body;
@@ -63,7 +59,6 @@ router.post('/connect', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Disconnect Zoom
 router.delete('/disconnect', async (req: AuthRequest, res, next) => {
   try {
     await zoomService.disconnect(req.userId!);
@@ -73,7 +68,6 @@ router.delete('/disconnect', async (req: AuthRequest, res, next) => {
   }
 });
 
-// List cloud recordings
 router.get('/recordings', async (req: AuthRequest, res, next) => {
   try {
     const recordings = await zoomService.listRecordings(req.userId!);
@@ -83,7 +77,6 @@ router.get('/recordings', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Import a Zoom recording into Meeti
 router.post('/import', async (req: AuthRequest, res, next) => {
   try {
     const { topic, duration, downloadUrl } = req.body;
@@ -94,7 +87,6 @@ router.post('/import', async (req: AuthRequest, res, next) => {
       throw new AppError(400, 'A recording download URL is required to import a Zoom recording');
     }
 
-    // Create a new meeting in draft/processing status
     const meeting = await meetingRepo.create(req.userId!, {
       title: topic,
       meeting_type: 'business',
@@ -102,10 +94,8 @@ router.post('/import', async (req: AuthRequest, res, next) => {
       duration_seconds: (duration || 30) * 60,
     });
 
-    // Persist the recording location so the worker can fetch and transcribe it
     await meetingRepo.createRecording(meeting.id, downloadUrl);
 
-    // Queue for transcription & AI notes generation
     await queueMeeting(meeting.id);
 
     res.json({

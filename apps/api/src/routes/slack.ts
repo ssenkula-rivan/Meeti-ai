@@ -16,7 +16,6 @@ const slack: SlackIntegrationManager & SlackChannelDirectory & SlackMeetingNotif
 
 router.use(authenticate);
 
-// Get Slack connection status
 router.get('/status', async (req: AuthRequest, res, next) => {
   try {
     const integration = await slack.getIntegration(req.userId!);
@@ -37,7 +36,6 @@ router.get('/status', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Connect Slack (exchange code for token via Slack OAuth)
 router.post('/connect', async (req: AuthRequest, res, next) => {
   try {
     const { code, redirectUri } = req.body;
@@ -82,7 +80,6 @@ router.post('/connect', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Disconnect Slack
 router.delete('/disconnect', async (req: AuthRequest, res, next) => {
   try {
     await slack.disconnect(req.userId!);
@@ -92,7 +89,6 @@ router.delete('/disconnect', async (req: AuthRequest, res, next) => {
   }
 });
 
-// List available Slack channels
 router.get('/channels', async (req: AuthRequest, res, next) => {
   try {
     const channels = await slack.listChannels(req.userId!);
@@ -102,7 +98,6 @@ router.get('/channels', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Update notification settings
 router.patch('/settings', async (req: AuthRequest, res, next) => {
   try {
     const { notifyOnComplete, notifyOnActionItems, defaultChannelId, defaultChannelName } = req.body;
@@ -119,7 +114,6 @@ router.patch('/settings', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Manually send meeting notes to Slack
 router.post('/send', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId, channelId } = req.body;

@@ -42,7 +42,6 @@ export class NotificationService implements INotificationService {
       ]
     );
 
-    // In production: send push notification via FCM/APNs
     console.log('Notification created:', notification.title);
   }
 

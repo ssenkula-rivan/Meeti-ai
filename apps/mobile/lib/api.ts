@@ -14,7 +14,6 @@ export const getDynamicApiUrl = (): string => {
     return extraApiUrl.trim().replace(/\/+$/, '');
   }
 
-  // 1. Resolve host from NativeModules bundle scriptURL (active in Expo Go & bare React Native)
   const scriptURL = NativeModules?.SourceCode?.scriptURL;
   if (typeof scriptURL === 'string' && scriptURL) {
     const match = scriptURL.match(/^https?:\/\/([^:\/]+)/);
@@ -23,7 +22,6 @@ export const getDynamicApiUrl = (): string => {
     }
   }
 
-  // 2. Resolve host from Expo Constants sources
   const hostSources = [
     Constants.expoConfig?.hostUri,
     (Constants as any).expoGoConfig?.debuggerHost,
@@ -44,7 +42,6 @@ export const getDynamicApiUrl = (): string => {
     }
   }
 
-  // 3. Fallback for iOS simulator / web / Android emulator
   if (Platform.OS === 'android') {
     return 'http://10.0.2.2:3000';
   }

@@ -19,14 +19,12 @@ const db: Queryable = new Database(config.database);
 const userRepo: IUserIdentityRepository & Pick<IUserProfileRepository, 'createProfile'> =
   new UserRepository(db);
 
-// Google OAuth configuration
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
   process.env.GOOGLE_CLIENT_SECRET,
   process.env.GOOGLE_REDIRECT_URI
 );
 
-// Google OAuth - Get authorization URL
 router.get('/google/url', (req, res) => {
   if (!process.env.GOOGLE_CLIENT_ID) {
     throw new AppError(500, 'Google OAuth not configured');
@@ -59,7 +57,6 @@ router.get('/google/url', (req, res) => {
   res.json({ authUrl, state });
 });
 
-// Google OAuth - Handle callback
 router.post('/google/callback', async (req, res, next) => {
   try {
     const { code } = req.body;
@@ -72,11 +69,9 @@ router.post('/google/callback', async (req, res, next) => {
       throw new AppError(500, 'Google OAuth not configured');
     }
 
-    // Exchange code for tokens
     const { tokens } = await googleClient.getToken(code);
     googleClient.setCredentials(tokens);
 
-    // Get user info from Google
     const userInfoResponse = await axios.get(
       'https://www.googleapis.com/oauth2/v2/userinfo',
       {
@@ -90,13 +85,11 @@ router.post('/google/callback', async (req, res, next) => {
     const email = googleUser.email;
     const googleId = googleUser.id;
 
-    // Check if user exists with this Google account
     const existingOAuth = await db.queryOne(
       'SELECT * FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2',
       ['google', googleId]
     );
 
-    // Encrypt OAuth tokens at rest before persisting (never store raw credentials).
     tokens.access_token = encryptSecret(tokens.access_token) as string;
     if (tokens.refresh_token) tokens.refresh_token = encryptSecret(tokens.refresh_token) as string;
 
@@ -104,13 +97,11 @@ router.post('/google/callback', async (req, res, next) => {
     let isNewUser = false;
 
     if (existingOAuth) {
-      // User already exists, log them in
       user = await userRepo.findById(existingOAuth.user_id);
       if (!user) {
         throw new AppError(404, 'User not found');
       }
 
-      // Update OAuth tokens
       await db.query(
         `UPDATE oauth_accounts 
          SET access_token = $1, refresh_token = $2, expires_at = $3, updated_at = NOW()
@@ -118,11 +109,9 @@ router.post('/google/callback', async (req, res, next) => {
         [tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, existingOAuth.id]
       );
     } else {
-      // Check if user exists with this email
       const existingUser = await userRepo.findByEmail(email);
       
       if (existingUser) {
-        // Link Google account to existing user
         user = existingUser;
         await db.query(
           `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at)
@@ -130,11 +119,9 @@ router.post('/google/callback', async (req, res, next) => {
           [user.id, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null]
         );
       } else {
-        // Create new user
         user = await userRepo.create(email);
         isNewUser = true;
 
-        // Create profile
         await userRepo.createProfile(user.id, {
           full_name: googleUser.name,
           user_id: user.id,
@@ -144,14 +131,12 @@ router.post('/google/callback', async (req, res, next) => {
           time_format: '24h',
         });
 
-        // Create OAuth account
         await db.query(
           `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6)`,
           [user.id, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null]
         );
 
-        // Mark email as verified
         await db.query('UPDATE users SET email_verified = true WHERE id = $1', [user.id]);
       }
     }
@@ -175,7 +160,6 @@ router.post('/google/callback', async (req, res, next) => {
   }
 });
 
-// Connect Google account to existing user
 router.post('/google/connect', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const { code } = req.body;
@@ -184,11 +168,9 @@ router.post('/google/connect', authenticate, async (req: AuthRequest, res, next)
       throw new AppError(400, 'Authorization code is required');
     }
 
-    // Exchange code for tokens
     const { tokens } = await googleClient.getToken(code);
     googleClient.setCredentials(tokens);
 
-    // Get user info from Google
     const userInfoResponse = await axios.get(
       'https://www.googleapis.com/oauth2/v2/userinfo',
       {
@@ -201,7 +183,6 @@ router.post('/google/connect', authenticate, async (req: AuthRequest, res, next)
     const googleUser = userInfoResponse.data;
     const googleId = googleUser.id;
 
-    // Check if this Google account is already linked to another user
     const existingOAuth = await db.queryOne(
       'SELECT * FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2',
       ['google', googleId]
@@ -211,12 +192,10 @@ router.post('/google/connect', authenticate, async (req: AuthRequest, res, next)
       throw new AppError(400, 'This Google account is already linked to another user');
     }
 
-    // Encrypt OAuth tokens at rest before persisting (never store raw credentials).
     tokens.access_token = encryptSecret(tokens.access_token) as string;
     if (tokens.refresh_token) tokens.refresh_token = encryptSecret(tokens.refresh_token) as string;
 
     if (existingOAuth) {
-      // Update existing OAuth account
       await db.query(
         `UPDATE oauth_accounts 
          SET access_token = $1, refresh_token = $2, expires_at = $3, updated_at = NOW()
@@ -224,7 +203,6 @@ router.post('/google/connect', authenticate, async (req: AuthRequest, res, next)
         [tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, existingOAuth.id]
       );
     } else {
-      // Create new OAuth account
       await db.query(
         `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -239,7 +217,6 @@ router.post('/google/connect', authenticate, async (req: AuthRequest, res, next)
   }
 });
 
-// Disconnect Google account
 router.delete('/google', authenticate, async (req: AuthRequest, res, next) => {
   try {
     await db.query(
@@ -253,7 +230,6 @@ router.delete('/google', authenticate, async (req: AuthRequest, res, next) => {
   }
 });
 
-// Get connected OAuth accounts
 router.get('/accounts', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const accounts = await db.query(

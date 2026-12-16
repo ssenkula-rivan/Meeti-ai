@@ -1,12 +1,5 @@
 name: Deploy Web (Cloudflare Workers)
 
-# Push to the production branch auto-deploys the web app to meeti.org.uk.
-# A failing build/test blocks the deploy. Rollback: re-run with a previous
-# commit (workflow_dispatch) or `wrangler rollback` in Cloudflare.
-#
-# Required GitHub Secrets (Settings > Secrets and variables > Actions):
-#   CLOUDFLARE_API_TOKEN   - Cloudflare API token scoped to Workers Scripts (Edit)
-#   CLOUDFLARE_ACCOUNT_ID  - your Cloudflare account ID
 
 on:
   push:
@@ -43,7 +36,6 @@ jobs:
 
       - run: npm ci
 
-      # Deploy gate: the whole monorepo must compile and tests must pass first.
       - name: Type-check, build and test
         run: npm run build && npm test
 

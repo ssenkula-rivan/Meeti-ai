@@ -8,7 +8,6 @@ const KEY_PREFIX = 'mai_';
 const VALID_SCOPES = ['read', 'write', 'admin'] as const;
 type Scope = (typeof VALID_SCOPES)[number];
 
-// --- Narrow ISP interfaces ---
 
 export interface ApiKeyWriter {
   create(
@@ -32,7 +31,6 @@ export interface ApiKeyValidator {
 
 export interface IApiKeyService extends ApiKeyWriter, ApiKeyReader, ApiKeyValidator {}
 
-// --- Implementation ---
 
 export class ApiKeyService implements IApiKeyService {
   generateKey(): { key: string; prefix: string; hash: string } {

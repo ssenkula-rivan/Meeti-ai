@@ -4,8 +4,6 @@ import { authenticate, AuthRequest } from './auth';
 import { config } from '../config';
 import { AppError } from './error-handler';
 
-// authenticate only reads the Authorization header and calls next()/throws;
-// it never touches the response, so a stub res is enough to unit-test it.
 function run(header?: string) {
   const req = { headers: header ? { authorization: header } : {} } as unknown as AuthRequest;
   const next = vi.fn();

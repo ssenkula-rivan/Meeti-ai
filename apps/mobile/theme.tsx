@@ -93,7 +93,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         const stored = await AsyncStorage.getItem(STORAGE_KEY);
         if (stored === 'light' || stored === 'dark') setThemeState(stored);
       } catch {
-        // keep default dark
       } finally {
         setReady(true);
       }
@@ -122,7 +121,6 @@ export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
 }
 
-/* Helper to build a themed StyleSheet: const styles = makeStyles(colors); */
 export function makeStyles<T extends object>(factory: (c: Colors) => T): (c: Colors) => T {
   return factory;
 }

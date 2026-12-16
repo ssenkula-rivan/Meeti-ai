@@ -1,4 +1,3 @@
--- Core Users and Auth
 CREATE TABLE users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email VARCHAR(255) UNIQUE NOT NULL,
@@ -41,7 +40,6 @@ CREATE TABLE oauth_accounts (
 
 CREATE INDEX idx_oauth_user ON oauth_accounts(user_id);
 
--- Organizations and Teams
 CREATE TABLE organizations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(255) NOT NULL,
@@ -61,7 +59,6 @@ CREATE TABLE organization_members (
 
 CREATE INDEX idx_org_members ON organization_members(organization_id, user_id);
 
--- Meetings
 CREATE TABLE meetings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -78,7 +75,6 @@ CREATE TABLE meetings (
   ended_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
-  -- Free manual-note support (nullable; recording-based meetings leave these unset)
   content TEXT,
   agenda TEXT,
   objectives TEXT,
@@ -91,7 +87,6 @@ CREATE INDEX idx_meetings_org ON meetings(organization_id, created_at DESC);
 CREATE INDEX idx_meetings_status ON meetings(status);
 CREATE INDEX idx_meetings_user_content ON meetings(user_id, created_at DESC) WHERE content IS NOT NULL;
 
--- Recordings and Audio
 CREATE TABLE recordings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -119,7 +114,6 @@ CREATE TABLE audio_chunks (
 
 CREATE INDEX idx_audio_chunks_recording ON audio_chunks(recording_id, chunk_index);
 
--- Transcripts
 CREATE TABLE transcripts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -149,7 +143,6 @@ CREATE TABLE transcript_segments (
 
 CREATE INDEX idx_segments_transcript ON transcript_segments(transcript_id, segment_index);
 
--- Speakers
 CREATE TABLE speakers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -167,7 +160,6 @@ CREATE TABLE speaker_profiles (
   consent_given BOOLEAN DEFAULT FALSE
 );
 
--- Meeting Participants
 CREATE TABLE meeting_participants (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -180,7 +172,6 @@ CREATE TABLE meeting_participants (
 
 CREATE INDEX idx_participants_meeting ON meeting_participants(meeting_id);
 
--- AI Analysis
 CREATE TABLE meeting_summaries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -188,7 +179,6 @@ CREATE TABLE meeting_summaries (
   executive_summary TEXT,
   sentiment VARCHAR(20),
   key_points TEXT[],
-  -- Provenance so template/manual formatting is never shown as AI output
   source VARCHAR(20) DEFAULT 'ai',
   version INTEGER DEFAULT 1,
   model_version VARCHAR(50),
@@ -232,7 +222,6 @@ CREATE TABLE meeting_followups (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Action Items and Tasks
 CREATE TABLE action_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -252,7 +241,6 @@ CREATE INDEX idx_action_items_meeting ON action_items(meeting_id);
 CREATE INDEX idx_action_items_user ON action_items(assignee_user_id, status);
 CREATE INDEX idx_action_items_due ON action_items(due_date) WHERE status != 'completed';
 
--- Comments
 CREATE TABLE comments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -267,7 +255,6 @@ CREATE TABLE comments (
 
 CREATE INDEX idx_comments_meeting ON comments(meeting_id, created_at);
 
--- Folders and Organization
 CREATE TABLE folders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -283,7 +270,6 @@ CREATE TABLE meeting_folders (
   PRIMARY KEY (meeting_id, folder_id)
 );
 
--- Tags
 CREATE TABLE tags (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -300,7 +286,6 @@ CREATE TABLE meeting_tags (
   PRIMARY KEY (meeting_id, tag_id)
 );
 
--- Exports
 CREATE TABLE exports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -315,7 +300,6 @@ CREATE TABLE exports (
 
 CREATE INDEX idx_exports_meeting ON exports(meeting_id);
 
--- Integrations
 CREATE TABLE integrations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -339,7 +323,6 @@ CREATE TABLE calendar_events (
   synced_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Subscriptions and Billing
 CREATE TABLE plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(100) NOT NULL,
@@ -383,7 +366,6 @@ CREATE TABLE billing_events (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Usage Tracking
 CREATE TABLE usage_records (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -400,10 +382,8 @@ CREATE TABLE usage_records (
 CREATE INDEX idx_usage_user_date ON usage_records(user_id, recorded_at);
 CREATE INDEX idx_usage_org_date ON usage_records(organization_id, recorded_at);
 CREATE INDEX idx_usage_user_resource_period ON usage_records(user_id, resource_type, recorded_at DESC);
--- A non-null dedupe_key is globally unique so retried AI jobs meter only once.
 CREATE UNIQUE INDEX idx_usage_dedupe_key ON usage_records(dedupe_key) WHERE dedupe_key IS NOT NULL;
 
--- Notifications
 CREATE TABLE notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -418,7 +398,6 @@ CREATE TABLE notifications (
 
 CREATE INDEX idx_notifications_user ON notifications(user_id, created_at DESC);
 
--- Audit Logs
 CREATE TABLE audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE SET NULL,
@@ -436,7 +415,6 @@ CREATE INDEX idx_audit_user ON audit_logs(user_id, created_at DESC);
 CREATE INDEX idx_audit_org ON audit_logs(organization_id, created_at DESC);
 CREATE INDEX idx_audit_resource ON audit_logs(resource_type, resource_id);
 
--- Search (using PostgreSQL full-text search)
 CREATE TABLE search_index (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   meeting_id UUID REFERENCES meetings(id) ON DELETE CASCADE,
@@ -448,7 +426,6 @@ CREATE TABLE search_index (
 CREATE INDEX idx_search_document ON search_index USING GIN(document);
 CREATE INDEX idx_search_meeting ON search_index(meeting_id);
 
--- Functions for updated_at
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -457,7 +434,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Triggers for updated_at
 CREATE TRIGGER users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER meetings_updated_at BEFORE UPDATE ON meetings FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER oauth_accounts_updated_at BEFORE UPDATE ON oauth_accounts FOR EACH ROW EXECUTE FUNCTION update_updated_at();

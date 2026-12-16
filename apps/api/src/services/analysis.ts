@@ -74,8 +74,6 @@ Respond in JSON format:
   "keyPoints": ["..."]
 }`;
 
-      // Try the configured primary model, then the fallback. Every failure is
-      // logged with an [AI-ALERT] tag so it can be routed to monitoring.
       for (const model of [config.ai.analysisModel, config.ai.analysisFallbackModel]) {
         try {
           const response = await this.openai.chat.completions.create({
@@ -118,13 +116,9 @@ Respond in JSON format:
     const followUps: string[] = [];
     const keyPoints: string[] = [];
 
-    // Keywords for tasks
     const taskTriggers = ['will', 'need to', 'must', 'action', 'follow up', 'assigned', 'task', 'prepare', 'review', 'deliver', 'send', 'schedule'];
-    // Keywords for decisions
     const decisionTriggers = ['decided', 'agreed', 'approved', 'confirmed', 'chosen', 'conclusion', 'resolved'];
-    // Keywords for risks
     const riskTriggers = ['risk', 'concern', 'issue', 'problem', 'challenge', 'obstacle', 'worried', 'uncertain'];
-    // Keywords for follow-ups
     const followUpTriggers = ['follow up', 'check in', 'next time', 'schedule', 'meet again', 'revisit'];
 
     sentences.forEach((sentence) => {
@@ -167,7 +161,6 @@ Respond in JSON format:
       ? sentences[0]
       : '';
 
-    // Simple sentiment analysis
     const negativeWords = ['problem', 'issue', 'failed', 'delay', 'concern', 'risk', 'worried'];
     const positiveWords = ['success', 'great', 'excellent', 'achieved', 'completed', 'approved', 'agreed'];
     const lowerTranscript = transcript.toLowerCase();

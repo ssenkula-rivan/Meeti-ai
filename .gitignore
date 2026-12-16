@@ -1,6 +1,7 @@
 node_modules
 dist
 .next
+apps/web/next-env.d.ts
 .open-next
 .wrangler
 .turbo
@@ -19,12 +20,11 @@ apps/api/uploads/
 *.tsbuildinfo
 *.rdb
 dump.rdb
-
-# Private cost/purchase notes — never push to GitHub
 COSTS-TO-PAY.md
-
-# Temporary Figma design captures dropped in repo root (browser subagent)
 /figma-*.png
-
-# Design reference exports (not app assets)
 /Meeti/
+/design/
+/.tools/
+/.qoder/
+.vscode/
+.idea/

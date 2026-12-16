@@ -2,18 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { MeetingRepository } from './meetings';
 import { Queryable } from '../interfaces';
 
-/**
- * Object-level access control (#69) - data layer.
- *
- * The repository exposes two kinds of accessors:
- *  - OWNER-SCOPED (list/search/create): must always constrain to the requesting
- *    user so there is no way to enumerate or write another tenant's meetings.
- *  - ID-ONLY (findById/update/delete): intentionally not scoped, so the ROUTE is
- *    responsible for verifying `meeting.user_id === req.userId` before use
- *    (see apps/api/src/routes/meetings.ts, which returns 403 otherwise).
- *
- * These tests lock that contract in with a fake query executor - no DB needed.
- */
 type Call = { text: string; params: any[] };
 
 function makeDb(rows: any[] = []): Queryable & { calls: Call[] } {

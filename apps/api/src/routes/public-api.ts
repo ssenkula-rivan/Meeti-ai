@@ -1,7 +1,3 @@
-/**
- * Public API v1 — accessed with API keys (Bearer mai_xxx)
- * Versioned prefix: /v1
- */
 import { Router, Request, Response, NextFunction } from 'express';
 import { AppError } from '../middleware/error-handler';
 import { apiKeyService } from '../services/api-key';
@@ -11,7 +7,6 @@ import { config } from '../config';
 const router = Router();
 const db = new Database(config.database);
 
-// API Key authentication middleware
 async function apiKeyAuth(req: Request & { userId?: string; apiScopes?: string[] }, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -35,7 +30,6 @@ async function apiKeyAuth(req: Request & { userId?: string; apiScopes?: string[]
 
 router.use(apiKeyAuth);
 
-// GET /v1/meetings
 router.get('/meetings', async (req: any, res, next) => {
   try {
     const { status, limit = '20', offset = '0', order = 'desc' } = req.query as Record<string, string>;
@@ -75,7 +69,6 @@ router.get('/meetings', async (req: any, res, next) => {
   }
 });
 
-// GET /v1/meetings/:id
 router.get('/meetings/:id', async (req: any, res, next) => {
   try {
     const meeting = await db.queryOne(
@@ -89,7 +82,6 @@ router.get('/meetings/:id', async (req: any, res, next) => {
   }
 });
 
-// GET /v1/meetings/:id/summary
 router.get('/meetings/:id/summary', async (req: any, res, next) => {
   try {
     const meeting = await db.queryOne(
@@ -109,7 +101,6 @@ router.get('/meetings/:id/summary', async (req: any, res, next) => {
   }
 });
 
-// GET /v1/meetings/:id/transcript
 router.get('/meetings/:id/transcript', async (req: any, res, next) => {
   try {
     const meeting = await db.queryOne(
@@ -128,7 +119,6 @@ router.get('/meetings/:id/transcript', async (req: any, res, next) => {
   }
 });
 
-// GET /v1/meetings/:id/action-items
 router.get('/meetings/:id/action-items', async (req: any, res, next) => {
   try {
     const meeting = await db.queryOne(
@@ -147,7 +137,6 @@ router.get('/meetings/:id/action-items', async (req: any, res, next) => {
   }
 });
 
-// PATCH /v1/action-items/:id
 router.patch('/action-items/:id', async (req: any, res, next) => {
   try {
     if (!apiKeyService.hasScope(req.apiScopes, 'write')) {
@@ -178,7 +167,6 @@ router.patch('/action-items/:id', async (req: any, res, next) => {
   }
 });
 
-// GET /v1/me
 router.get('/me', async (req: any, res, next) => {
   try {
     const user = await db.queryOne(

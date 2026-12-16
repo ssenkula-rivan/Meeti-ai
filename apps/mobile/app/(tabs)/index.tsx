@@ -131,7 +131,6 @@ export default function HomeScreen() {
         <Text style={styles.userName}>{userName}</Text>
       </View>
 
-      {/* Quick actions */}
       <View style={styles.quickCard}>
         {quickActions.map((a, i) => (
           <TouchableOpacity

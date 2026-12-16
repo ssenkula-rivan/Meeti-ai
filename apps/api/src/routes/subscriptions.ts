@@ -9,7 +9,6 @@ const router = Router();
 const db = new Database(config.database);
 const usage = getUsageService(db);
 
-// Public plan catalogue.
 router.get('/plans', async (req, res, next) => {
   try {
     const plans = await db.query(
@@ -22,7 +21,6 @@ router.get('/plans', async (req, res, next) => {
   }
 });
 
-// Effective plan for the current user (Free when there is no paid subscription).
 router.get('/subscription', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const plan = await usage.resolvePlan(req.userId!);
@@ -38,7 +36,6 @@ router.get('/subscription', authenticate, async (req: AuthRequest, res, next) =>
   }
 });
 
-// Remaining allowance for the current month, computed on the server.
 router.get('/usage-summary', authenticate, async (req: AuthRequest, res, next) => {
   try {
     res.json(await usage.summary(req.userId!));
@@ -47,7 +44,6 @@ router.get('/usage-summary', authenticate, async (req: AuthRequest, res, next) =
   }
 });
 
-// Historical usage for the current user (read-only).
 router.get('/usage', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const { startDate, endDate } = req.query;
@@ -68,8 +64,6 @@ router.get('/usage', authenticate, async (req: AuthRequest, res, next) => {
   }
 });
 
-// Paid plans require a verified payment event and cannot be self-activated.
-// Free is the implicit default.
 router.post('/subscription', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const { planId } = req.body;
@@ -79,14 +73,12 @@ router.post('/subscription', authenticate, async (req: AuthRequest, res, next) =
     if (!plan) throw new AppError(404, 'Plan not found');
 
     if (Number(plan.price_monthly || 0) > 0) {
-      // No paid access without verified payment.
       throw new AppError(
         402,
         `Upgrading to ${plan.name} requires a completed payment. Online checkout isn't enabled yet, so no paid access was granted. Your free manual notes remain fully available.`
       );
     }
 
-    // Free switch cancels any active paid rows.
     await db.query(
       `UPDATE subscriptions SET status = 'cancelled', cancelled_at = NOW()
        WHERE user_id = $1 AND status = 'active'`,
@@ -98,7 +90,6 @@ router.post('/subscription', authenticate, async (req: AuthRequest, res, next) =
   }
 });
 
-// Cancel a paid subscription at period end. Free users are a no-op.
 router.post('/subscription/cancel', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const subscription = await db.queryOne(
@@ -108,7 +99,6 @@ router.post('/subscription/cancel', authenticate, async (req: AuthRequest, res, 
       [req.userId]
     );
     if (!subscription) {
-      // Nothing to cancel on the free plan.
       return res.json({ message: 'No active paid subscription. You are on the Free plan.' });
     }
     await db.query(
@@ -123,7 +113,6 @@ router.post('/subscription/cancel', authenticate, async (req: AuthRequest, res, 
   }
 });
 
-// Checkout placeholder; payment providers are not configured yet.
 router.post('/checkout', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const { planId } = req.body;

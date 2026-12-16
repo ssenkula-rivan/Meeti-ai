@@ -1,5 +1,3 @@
--- Insert/refresh default subscription plans. Idempotent and consistent with
--- migrations/003_monetization.sql. Limits are enforced server-side only.
 INSERT INTO plans (id, name, slug, price_monthly, price_annual, limits, features, active) VALUES
   ('550e8400-e29b-41d4-a716-446655440000', 'Free', 'free', 0, 0,
    '{"transcriptionMinutes": 60, "storageGB": 1, "meetings": 10, "exports": 5, "aiTokens": 100000, "teamMembers": 1, "manualNotes": "unlimited", "templates": "basic"}',

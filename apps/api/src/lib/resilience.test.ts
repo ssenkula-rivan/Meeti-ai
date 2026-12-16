@@ -13,13 +13,13 @@ describe('backoffDelay', () => {
     expect(backoffDelay(1, opts)).toBe(100);
     expect(backoffDelay(2, opts)).toBe(200);
     expect(backoffDelay(3, opts)).toBe(400);
-    expect(backoffDelay(10, opts)).toBe(1000); // min(1000, 100 * 2^9)
+    expect(backoffDelay(10, opts)).toBe(1000);
   });
 
   it('applies equal jitter within [half, exp]', () => {
     const base = { baseDelayMs: 200, maxDelayMs: 5000, jitter: true };
-    expect(backoffDelay(1, { ...base, random: () => 0 })).toBe(100); // floor: half
-    expect(backoffDelay(1, { ...base, random: () => 1 })).toBe(200); // ceil: full
+    expect(backoffDelay(1, { ...base, random: () => 0 })).toBe(100);
+    expect(backoffDelay(1, { ...base, random: () => 1 })).toBe(200);
   });
 });
 
@@ -39,7 +39,7 @@ describe('retryAsync', () => {
       retryAsync(fn, { attempts: 3, sleep, jitter: false, baseDelayMs: 10 })
     ).rejects.toThrow('boom');
     expect(fn).toHaveBeenCalledTimes(3);
-    expect(sleep).toHaveBeenCalledTimes(2); // sleeps between, none after the last
+    expect(sleep).toHaveBeenCalledTimes(2);
   });
 
   it('respects retryOn and stops early for non-retryable errors', async () => {
@@ -72,11 +72,10 @@ describe('CircuitBreaker', () => {
     const cb = new CircuitBreaker({ failureThreshold: 2, resetTimeoutMs: 1000, now: () => now });
     const failing = () => Promise.reject(new Error('down'));
 
-    await expect(cb.execute(failing)).rejects.toThrow('down'); // failure 1
-    await expect(cb.execute(failing)).rejects.toThrow('down'); // failure 2 -> open
+    await expect(cb.execute(failing)).rejects.toThrow('down');
+    await expect(cb.execute(failing)).rejects.toThrow('down');
     expect(cb.currentState).toBe('open');
 
-    // While open it short-circuits without invoking the underlying call.
     const spy = vi.fn();
     await expect(cb.execute(spy)).rejects.toBeInstanceOf(CircuitOpenError);
     expect(spy).not.toHaveBeenCalled();
@@ -88,7 +87,7 @@ describe('CircuitBreaker', () => {
     await expect(cb.execute(() => Promise.reject(new Error('down')))).rejects.toThrow('down');
     expect(cb.currentState).toBe('open');
 
-    now = 1500; // past the reset window
+    now = 1500;
     await expect(cb.execute(() => Promise.resolve('ok'))).resolves.toBe('ok');
     expect(cb.currentState).toBe('closed');
   });
@@ -113,7 +112,7 @@ describe('CircuitBreaker', () => {
 
 describe('isRetryableHttpStatus', () => {
   it('treats network errors, 429 and 5xx as retryable; other 4xx as not', () => {
-    expect(isRetryableHttpStatus(undefined)).toBe(true); // network error / timeout
+    expect(isRetryableHttpStatus(undefined)).toBe(true);
     expect(isRetryableHttpStatus(429)).toBe(true);
     expect(isRetryableHttpStatus(500)).toBe(true);
     expect(isRetryableHttpStatus(400)).toBe(false);

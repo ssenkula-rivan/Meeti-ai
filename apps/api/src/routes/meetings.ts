@@ -27,8 +27,6 @@ const meetingRepo: IMeetingReader & IMeetingWriter & IMeetingLifecycle & IMeetin
 
 router.use(authenticate);
 
-// Conferencing platforms that join through a shareable link; recordings on
-// these platforms capture audio locally while the user attends via the link.
 const LINK_BASED_PLATFORMS = ['google-meet', 'zoom', 'microsoft-teams', 'webex'] as const;
 
 const createMeetingSchema = z.object({
@@ -56,9 +54,6 @@ const updateMeetingSchema = z.object({
 
 router.post(
   '/',
-  // Creating a meeting drives transcription + AI analysis, so it gets its own
-  // tighter per-hour budget. `authenticate` has already run, so this bucket is
-  // keyed per user; fails closed because the downstream work is costly.
   rateLimit({
     name: 'meeting.create',
     windowMs: config.security.rateLimit.meetingWindowMs,
@@ -72,7 +67,6 @@ router.post(
     const meeting = await meetingRepo.create(req.userId!, {
       title: data.title,
       meeting_type: data.meetingType,
-      // 'auto' (or absent) means let the provider detect the spoken language.
       source_language: data.sourceLanguage && data.sourceLanguage !== 'auto' ? data.sourceLanguage : undefined,
       output_language: data.outputLanguage,
       metadata: data.platform
@@ -86,8 +80,6 @@ router.post(
   }
 });
 
-// Record that the user confirmed the recording-consent notice for a meeting.
-// Always allowed (harmless when the flag is off); enforcement happens on upload.
 const CONSENT_VERSION = 'v1';
 router.post('/:id/consent', async (req: AuthRequest, res, next) => {
   try {
@@ -203,7 +195,6 @@ router.post('/:id/stop', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Enforce AI allowance before spending credit, estimated from start time.
     const estimatedSeconds = meeting.started_at
       ? Math.floor((Date.now() - new Date(meeting.started_at).getTime()) / 1000)
       : 0;
@@ -228,7 +219,6 @@ router.post('/:id/process', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Re-processing is gated on remaining allowance.
     await usage.assertCanProcessRecording(req.userId!, meeting.duration_seconds || 0);
 
     await queueMeeting(req.params.id);
@@ -332,8 +322,6 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    // Purge the meeting's stored audio so recordings do not linger in S3,
-    // then remove the meeting row (its transcripts/notes/etc. cascade-delete).
     try {
       await storage.deleteByPrefix(`users/${meeting.user_id}/meetings/${req.params.id}/`);
     } catch (err) {
@@ -388,7 +376,6 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
       targetLanguage,
     };
 
-    // Translate summary if requested
     const summary = await db.queryOne(
       'SELECT * FROM meeting_summaries WHERE meeting_id = $1 ORDER BY created_at DESC LIMIT 1',
       [req.params.id]
@@ -402,7 +389,6 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
       }
     }
 
-    // Translate transcript segments if requested
     if (translateSegments) {
       const segments = await db.query(
         'SELECT id, text FROM transcript_segments WHERE transcript_id IN (SELECT id FROM transcripts WHERE meeting_id = $1) ORDER BY segment_index',
@@ -418,7 +404,6 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
           translatedText,
         });
 
-        // Update database with translated text
         await db.query(
           'UPDATE transcript_segments SET translated_text = $1 WHERE id = $2',
           [translatedText, segment.id]
@@ -426,7 +411,6 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
       }
     }
 
-    // Translate decisions if requested
     if (translateDecisions) {
       const decisions = await db.query(
         'SELECT id, decision FROM meeting_decisions WHERE meeting_id = $1',
@@ -444,7 +428,6 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
       }
     }
 
-    // Translate action items if requested
     if (translateActionItems) {
       const actionItems = await db.query(
         'SELECT id, task FROM action_items WHERE meeting_id = $1',
@@ -483,7 +466,6 @@ router.post('/:id/share/email', async (req: AuthRequest, res, next) => {
       throw new AppError(400, 'At least one recipient email is required');
     }
 
-    // Email dispatch handler
     if (!emailService.isConfigured()) {
       throw new AppError(503, 'Email delivery is not configured on this server');
     }

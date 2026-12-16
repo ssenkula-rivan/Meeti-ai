@@ -136,7 +136,6 @@ router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
     const profile = await userRepo.getProfile(req.userId!);
 
     if (!profile) {
-      // Create profile if it doesn't exist
       await userRepo.createProfile(req.userId!, {
         full_name: data.full_name,
         country: data.country,
@@ -147,7 +146,6 @@ router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
         time_format: data.time_format,
       });
     } else {
-      // Update existing profile - only pass defined values
       const updateData: any = {};
       if (data.full_name !== undefined) updateData.full_name = data.full_name;
       if (data.country !== undefined) updateData.country = data.country;
@@ -171,8 +169,6 @@ router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
 
 router.post('/logout', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    // In a production app, you would add the token to a blacklist
-    // For now, we just return success - the client should remove the token
     res.json({ message: 'Logged out successfully' });
   } catch (error) {
     next(error);
@@ -183,9 +179,6 @@ const deleteAccountSchema = z.object({
   password: z.string().min(1),
 });
 
-// Permanent account deletion (required for App Store / Play Store).
-// Requires the current password, purges stored audio, then removes the user
-// row; all user-owned tables cascade-delete via ON DELETE CASCADE.
 router.delete('/account', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const { password } = deleteAccountSchema.parse(req.body);
@@ -203,7 +196,6 @@ router.delete('/account', authenticate, async (req: AuthRequest, res, next) => {
       throw new AppError(401, 'Invalid password');
     }
 
-    // Purge stored recordings first so no audio is orphaned in S3.
     try {
       await storage.deleteByPrefix(`users/${user.id}/`);
     } catch (err) {

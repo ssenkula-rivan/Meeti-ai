@@ -7,7 +7,6 @@ const router = Router();
 
 router.use(authenticate);
 
-// List API keys (never return the actual key)
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const keys = await apiKeyService.list(req.userId!);
@@ -17,7 +16,6 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Create an API key (key is shown ONCE in the response)
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const { name, scopes, expiresAt } = req.body;
@@ -41,7 +39,6 @@ router.post('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Revoke an API key
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
     await apiKeyService.revoke(req.userId!, req.params.id);
