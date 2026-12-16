@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { notesApi, authApi, type ManualNote, type StructuredMinutes } from '@/lib/api';
+import { notesApi, authApi, type ManualNote, type StructuredMinutes, getAuthToken} from '@/lib/api';
 import { AppShell } from '@/components/AppShell';
 import { Card, Badge } from '@/components/ui';
 
@@ -22,7 +22,6 @@ export default function NoteEditorPage() {
   const [minutes, setMinutes] = useState<StructuredMinutes | null>(null);
   const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
 
-  // Editable fields
   const [title, setTitle] = useState('');
   const [meetingType, setMeetingType] = useState('business');
   const [meetingDate, setMeetingDate] = useState('');
@@ -33,13 +32,12 @@ export default function NoteEditorPage() {
   const [participants, setParticipants] = useState<Array<{ id: string; name: string; email?: string }>>([]);
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
     }
     if (id) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const load = async () => {
@@ -56,7 +54,6 @@ export default function NoteEditorPage() {
       setContent(n.content || '');
       setParticipants(n.participants || []);
       if (n.manual_summary) {
-        // Re-display previously formatted minutes.
         setMinutes({
           executiveSummary: n.manual_summary.executive_summary || '',
           summary: '',
@@ -103,7 +100,6 @@ export default function NoteEditorPage() {
     setFormatting(true);
     setMessage(null);
     try {
-      // Save first so the server formats the latest text.
       await notesApi.update(id, { content, objectives, agenda, title: title.trim() || 'Untitled note' });
       const res = await notesApi.format(id);
       setMinutes(res.data.structured);

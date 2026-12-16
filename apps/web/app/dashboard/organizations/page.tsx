@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { organizationsApi } from '@/lib/api';
+import { organizationsApi, getAuthToken} from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
 type Org = {
@@ -25,13 +25,12 @@ export default function OrganizationsPage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
     }
     loadOrganizations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadOrganizations = async () => {

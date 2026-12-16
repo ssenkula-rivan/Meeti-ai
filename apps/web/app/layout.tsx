@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme';
 
-// Runs before first paint so the correct theme is applied with no flash.
 const themeInitScript = `
 (function(){try{var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='dark';}var r=document.documentElement;r.classList.toggle('dark',t==='dark');}catch(e){document.documentElement.classList.add('dark');}})();
 `;

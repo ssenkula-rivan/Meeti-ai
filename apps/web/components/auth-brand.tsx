@@ -1,8 +1,5 @@
 import Link from 'next/link';
 
-/* Shared marketing panel for the auth screens. The preview card is an
-   illustrative product mock (static, decorative) — the same style used on the
-   landing page — not a claim about the signed-in user's real data. */
 
 const svgProps = {
   fill: 'none',

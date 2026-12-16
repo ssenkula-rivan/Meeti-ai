@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { authApi, type Profile } from '@/lib/api';
+import { authApi, type Profile, getAuthToken} from '@/lib/api';
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -16,18 +16,16 @@ export default function OnboardingPage() {
   const [preferredLanguage, setPreferredLanguage] = useState('en');
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
     }
 
-    // Check if user has already completed onboarding
     const checkOnboarding = async () => {
       try {
         const response = await authApi.getProfile();
         if (response.data.profile.full_name) {
-          // User has already completed onboarding
           router.push('/permissions');
         }
       } catch (error) {

@@ -9,8 +9,7 @@ import {
   billingApi,
   type Meeting,
   type ActionItem,
-  type UsageSummary,
-} from '@/lib/api';
+  type UsageSummary, clearAuthToken} from '@/lib/api';
 import {
   StatTile,
   ActivityChart,
@@ -24,10 +23,20 @@ function sameDay(a: string | Date, b: Date) {
 }
 
 function summaryTone(status: Meeting['status']) {
-  if (status === 'completed') return { label: 'Ready', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300' };
-  if (status === 'processing') return { label: 'Processing', cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300' };
-  if (status === 'recording') return { label: 'Recording', cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300' };
-  return { label: status || 'Draft', cls: 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300' };
+  if (status === 'completed') return { label: 'Ready', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300', icon: <Icon.Check className="h-3.5 w-3.5" /> };
+  if (status === 'processing') return { label: 'Processing', cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300', icon: <Icon.Clock className="h-3.5 w-3.5" /> };
+  if (status === 'recording') return { label: 'Recording', cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300', icon: <Icon.Mic className="h-3.5 w-3.5" /> };
+  if (status === 'failed') return { label: 'Failed', cls: 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300', icon: <Icon.More className="h-3.5 w-3.5" /> };
+  return { label: status || 'Draft', cls: 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300', icon: <Icon.More className="h-3.5 w-3.5" /> };
+}
+
+function relativeDay(d: Date) {
+  const now = new Date();
+  if (sameDay(d, now)) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function priorityTone(priority: string) {
@@ -35,6 +44,8 @@ function priorityTone(priority: string) {
   if (priority === 'medium') return 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300';
   return 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300';
 }
+
+const TIME_SAVED_RATIO_PER_MINUTE = 3;
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -61,7 +72,7 @@ export default function DashboardPage() {
     } catch (error: any) {
       console.error('Failed to load data:', error);
       if (error?.response?.status === 401) {
-        localStorage.removeItem('auth_token');
+        clearAuthToken();
         router.push('/login');
       }
     } finally {
@@ -101,8 +112,6 @@ export default function DashboardPage() {
     const completed = completedOf(meetings);
     const avgLength = avgOf(meetings);
 
-    // Real month-over-month change for each metric (undefined when there is no
-    // prior-month baseline to compare against).
     const deltas = {
       meetings: pct(thisMonth.length, prevMonth.length),
       minutes: pct(minutesOf(thisMonth), minutesOf(prevMonth)),
@@ -119,13 +128,23 @@ export default function DashboardPage() {
     const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const monthLabel = `${now.toLocaleDateString(undefined, { month: 'short' })} 1 – ${lastDay}, ${now.getFullYear()}`;
 
-    return { totalMinutes, completed, avgLength, deltas, labels, meetingsByDay, minutesByDay, monthLabel };
+    const timeSavedHrs = ((totalMinutes * TIME_SAVED_RATIO_PER_MINUTE) / 60).toFixed(1);
+
+    return { totalMinutes, completed, avgLength, deltas, labels, meetingsByDay, minutesByDay, monthLabel, timeSavedHrs };
+  }, [meetings]);
+
+  const upNext = useMemo(() => {
+    const cutoff = Date.now();
+    return meetings
+      .map((m) => ({ m, at: new Date(m.started_at || m.created_at).getTime() }))
+      .filter((x) => x.at > cutoff)
+      .sort((a, b) => a.at - b.at)[0];
   }, [meetings]);
 
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center py-24">
-        <div className="text-sm font-medium text-slate-400">Loading dashboard...</div>
+        <div className="text-sm font-medium text-muted-foreground">Loading dashboard...</div>
       </div>
     );
   }
@@ -139,51 +158,58 @@ export default function DashboardPage() {
   const usageLimit = usage?.transcriptionMinutes.limit ?? 0;
   const usageUsed = usage?.transcriptionMinutes.used ?? 0;
   const usagePct = usageLimit > 0 ? Math.min(100, Math.round((usageUsed / usageLimit) * 100)) : 0;
+  const storageGB = usage?.limits.storageGB ?? 0;
+  const now = new Date();
+  const resetsLabel = new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+  const inMinutes = upNext ? Math.round((upNext.at - Date.now()) / 60000) : 0;
+  const whenLabel = !upNext ? '' : inMinutes <= 60 ? `In ${Math.max(inMinutes, 1)} minutes`
+    : inMinutes < 1440 ? `In ${Math.round(inMinutes / 60)} hours`
+    : new Date(upNext.at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
   return (
     <main className="flex-1 px-6 py-8">
-          {/* Greeting row */}
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{greeting}{firstName ? `, ${firstName}` : ''}</h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">A little less busywork. A lot more meaningful conversations.</p>
+              <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight text-foreground">
+                {greeting}{firstName ? `, ${firstName}` : ''}
+                <Icon.Sun className="h-6 w-6 text-amber-400" />
+              </h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">A little less busywork. A lot more meaningful conversations.</p>
             </div>
             <div className="flex items-center gap-3">
-              <span className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300 sm:flex">
-                <Icon.Calendar className="h-4 w-4 text-slate-400" /> {stats.monthLabel}
+              <span className="hidden items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold text-foreground sm:flex">
+                <Icon.Calendar className="h-4 w-4 text-muted-foreground" /> {stats.monthLabel}
               </span>
-              <Link href="/dashboard/meetings/new" className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700">
+              <Link href="/dashboard/meetings/new" className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-card transition hover:opacity-90">
                 <Icon.Plus className="h-4 w-4" /> New meeting
               </Link>
             </div>
           </div>
 
-          {/* Stat tiles */}
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatTile label="Total meetings" value={meetings.length} delta={stats.deltas.meetings} tone="violet" icon={<Icon.Video className="h-5 w-5" />} spark={stats.meetingsByDay} />
-            <StatTile label="Transcription minutes" value={stats.totalMinutes.toLocaleString()} delta={stats.deltas.minutes} tone="green" icon={<Icon.Check className="h-5 w-5" />} spark={stats.minutesByDay} />
+            <StatTile label="Transcription minutes" value={stats.totalMinutes.toLocaleString()} delta={stats.deltas.minutes} tone="green" icon={<Icon.Headphones className="h-5 w-5" />} spark={stats.minutesByDay} />
             <StatTile label="AI summaries" value={stats.completed} delta={stats.deltas.summaries} tone="fuchsia" icon={<Icon.Sparkles className="h-5 w-5" />} spark={stats.meetingsByDay} />
-            <StatTile label="Avg meeting length" value={stats.avgLength} unit="min" delta={stats.deltas.avg} tone="blue" icon={<Icon.Clock className="h-5 w-5" />} spark={stats.minutesByDay} />
+            <StatTile label="Time saved" value={stats.timeSavedHrs} unit="hrs" delta={stats.deltas.avg} tone="blue" icon={<Icon.Clock className="h-5 w-5" />} spark={stats.minutesByDay} />
           </div>
 
-          {/* Main + right rail */}
           <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
             <div className="space-y-6 xl:col-span-2">
-              {/* Activity chart */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Meeting activity</h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Your conversations, at a glance.</p>
+                    <h2 className="text-lg font-semibold text-foreground">Meeting activity</h2>
+                    <p className="text-sm text-muted-foreground">Your conversations, at a glance.</p>
                   </div>
-                  <div className="flex rounded-lg border border-slate-200 p-0.5 text-xs font-medium dark:border-white/10">
-                    <button className="rounded-md bg-slate-100 px-2.5 py-1 text-slate-900 dark:bg-white/10 dark:text-white">7 days</button>
-                    <button className="px-2.5 py-1 text-slate-500 hover:text-slate-800 dark:text-slate-400">30 days</button>
-                    <button className="px-2.5 py-1 text-slate-500 hover:text-slate-800 dark:text-slate-400">6 months</button>
+                  <div className="flex rounded-lg bg-surface-soft p-0.5 text-xs font-medium">
+                    <button className="rounded-md bg-card px-2.5 py-1 font-semibold text-foreground shadow-card">7 days</button>
+                    <button className="px-2.5 py-1 text-muted-foreground hover:text-foreground">30 days</button>
+                    <button className="px-2.5 py-1 text-muted-foreground hover:text-foreground">6 months</button>
                   </div>
                 </div>
-                <div className="mt-3 flex items-center gap-5 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-violet-500" /> Meetings</span>
+                <div className="mt-4 flex items-center gap-5 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary" /> Meetings</span>
                   <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-fuchsia-500" /> Minutes transcribed</span>
                   <span className="ml-auto">{meetings.length} meetings · {stats.totalMinutes.toLocaleString()} minutes this week</span>
                 </div>
@@ -192,49 +218,61 @@ export default function DashboardPage() {
                 </div>
               </section>
 
-              {/* Recent meetings table */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-                <div className="flex items-center justify-between">
+              <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+                <div className="flex items-center justify-between p-6 pb-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Recent meetings</h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Every conversation. Everything you need.</p>
+                    <h2 className="text-lg font-semibold text-foreground">Recent meetings</h2>
+                    <p className="text-sm text-muted-foreground">Every conversation. Everything you need.</p>
                   </div>
-                  <Link href="/dashboard/meetings" className="inline-flex items-center gap-1 text-sm font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-300">
+                  <Link href="/dashboard/meetings" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:opacity-80">
                     View all meetings <Icon.Arrow className="h-4 w-4" />
                   </Link>
                 </div>
-                <div className="mt-4 overflow-x-auto">
+                <div className="overflow-x-auto">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-400 dark:border-white/10">
-                        <th className="pb-3 font-medium">Meeting name</th>
-                        <th className="pb-3 font-medium">Date and time</th>
-                        <th className="pb-3 font-medium">Duration</th>
-                        <th className="pb-3 font-medium">AI summary</th>
+                      <tr className="bg-surface-soft text-[11px] uppercase tracking-wider text-muted-foreground">
+                        <th className="px-6 py-3 font-semibold">Meeting name</th>
+                        <th className="px-4 py-3 font-semibold">Date &amp; time</th>
+                        <th className="px-4 py-3 font-semibold">Duration</th>
+                        <th className="px-6 py-3 font-semibold">AI summary</th>
+                        <th className="w-10 px-4 py-3" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                    <tbody className="divide-y divide-border">
                       {recent.length === 0 ? (
-                        <tr><td colSpan={4} className="py-10 text-center text-slate-400">No meetings yet. Start a new meeting to generate notes.</td></tr>
+                        <tr><td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">No meetings yet. Start a new meeting to generate notes.</td></tr>
                       ) : (
                         recent.map((m) => {
                           const tone = summaryTone(m.status);
                           const mins = Math.round((m.duration_seconds || 0) / 60);
+                          const d = new Date(m.created_at);
                           return (
-                            <tr key={m.id} className="group">
-                              <td className="py-3">
+                            <tr key={m.id} className="group transition hover:bg-surface-soft/60">
+                              <td className="px-6 py-4">
                                 <Link href={`/dashboard/meetings/${m.id}`} className="flex items-center gap-3">
-                                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300"><Icon.Video className="h-5 w-5" /></span>
+                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon.Video className="h-5 w-5" /></span>
                                   <span className="min-w-0">
-                                    <span className="block truncate font-medium text-slate-900 group-hover:text-violet-700 dark:text-white">{m.title}</span>
-                                    <span className="block truncate text-xs text-slate-400">{m.meeting_type || 'General'}</span>
+                                    <span className="block truncate font-semibold text-foreground group-hover:text-primary">{m.title}</span>
+                                    <span className="block truncate text-xs text-muted-foreground">{m.meeting_type || 'General'}</span>
                                   </span>
                                 </Link>
                               </td>
-                              <td className="py-3 text-slate-500 dark:text-slate-400">{new Date(m.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                              <td className="py-3 text-slate-500 dark:text-slate-400">{mins ? `${mins} min` : '--'}</td>
-                              <td className="py-3">
-                                <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone.cls}`}>{tone.label}</span>
+                              <td className="px-4 py-4">
+                                <span className="block text-foreground">{relativeDay(d)}</span>
+                                <span className="block text-xs text-muted-foreground">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+                              </td>
+                              <td className="px-4 py-4 text-muted-foreground">{mins ? `${mins} min` : '--'}</td>
+                              <td className="px-6 py-4">
+                                <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${tone.cls}`}>
+                                  {tone.icon}
+                                  {tone.label}
+                                </span>
+                              </td>
+                              <td className="px-4 py-4 text-right">
+                                <button aria-label="Meeting actions" className="rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-surface-soft hover:text-foreground group-hover:opacity-100">
+                                  <Icon.More className="h-5 w-5" />
+                                </button>
                               </td>
                             </tr>
                           );
@@ -243,39 +281,41 @@ export default function DashboardPage() {
                     </tbody>
                   </table>
                 </div>
-                <p className="mt-3 text-xs text-slate-400">Private and securely stored</p>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-6 py-3.5 text-xs text-muted-foreground">
+                  <span>Showing {recent.length} of {meetings.length} meetings</span>
+                  <span className="inline-flex items-center gap-1.5"><Icon.Shield className="h-4 w-4" /> Private &amp; securely stored</span>
+                </div>
               </section>
 
-              {/* Pending action items */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Pending action items</h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Tick things off as you finish them.</p>
+                    <h2 className="text-lg font-semibold text-foreground">Pending action items</h2>
+                    <p className="text-sm text-muted-foreground">Tick things off as you finish them.</p>
                   </div>
-                  <Link href="/dashboard/tasks" className="inline-flex items-center gap-1 text-sm font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-300">
+                  <Link href="/dashboard/tasks" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:opacity-80">
                     View all tasks <Icon.Arrow className="h-4 w-4" />
                   </Link>
                 </div>
                 <div className="mt-4 space-y-3">
                   {actionItems.length === 0 ? (
-                    <p className="py-6 text-center text-sm text-slate-400">All tasks are up to date.</p>
+                    <p className="py-6 text-center text-sm text-muted-foreground">All tasks are up to date.</p>
                   ) : (
                     actionItems.slice(0, 5).map((item) => (
-                      <div key={item.id} className="flex items-start gap-3 rounded-xl border border-slate-200 p-4 dark:border-white/10">
+                      <div key={item.id} className="flex items-start gap-3 rounded-xl border border-border p-4">
                         <button
                           onClick={() => handleToggleTask(item)}
                           title="Mark as complete"
                           aria-label="Mark as complete"
-                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-300 text-transparent transition hover:border-violet-400 hover:text-violet-500 dark:border-white/20"
+                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border text-transparent transition hover:border-primary hover:text-primary"
                         >
                           <Icon.Check className="h-3.5 w-3.5" />
                         </button>
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-slate-900 dark:text-white">{item.task}</p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                            {item.assignee && <span>Assignee: <strong className="font-medium text-slate-700 dark:text-slate-200">{item.assignee}</strong></span>}
-                            {item.due_date && <span>Due: <strong className="font-medium text-slate-700 dark:text-slate-200">{new Date(item.due_date).toLocaleDateString()}</strong></span>}
+                          <p className="text-sm font-medium text-foreground">{item.task}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            {item.assignee && <span>Assignee: <strong className="font-medium text-foreground">{item.assignee}</strong></span>}
+                            {item.due_date && <span>Due: <strong className="font-medium text-foreground">{new Date(item.due_date).toLocaleDateString()}</strong></span>}
                           </div>
                         </div>
                         <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${priorityTone(item.priority)}`}>{item.priority || 'Normal'}</span>
@@ -286,10 +326,9 @@ export default function DashboardPage() {
               </section>
             </div>
 
-            {/* Right rail */}
             <div className="space-y-6">
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">Quick actions</h2>
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <h2 className="text-base font-semibold text-foreground">Quick actions</h2>
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   {[
                     { href: '/dashboard/meetings/new', label: 'Start meeting', icon: <Icon.Video className="h-5 w-5" /> },
@@ -297,41 +336,59 @@ export default function DashboardPage() {
                     { href: '/dashboard/meetings/new', label: 'Upload recording', icon: <Icon.Upload className="h-5 w-5" /> },
                     { href: '/dashboard/meetings', label: 'Join with link', icon: <Icon.Link className="h-5 w-5" /> },
                   ].map((a) => (
-                    <Link key={a.label} href={a.href} className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 text-sm font-medium text-slate-700 transition hover:border-violet-300 hover:bg-violet-50/50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-violet-500/10">
-                      <span className="text-violet-600 dark:text-violet-300">{a.icon}</span>
+                    <Link key={a.label} href={a.href} className="flex flex-col gap-3 rounded-xl bg-surface-soft p-3.5 text-sm font-medium text-foreground transition hover:bg-primary/10 hover:text-primary">
+                      <span className="text-primary">{a.icon}</span>
                       {a.label}
                     </Link>
                   ))}
                 </div>
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">Up next</h2>
-                <p className="mt-4 text-sm text-slate-400">No upcoming meetings scheduled.</p>
-                <Link href="/dashboard/meetings/new" className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700">
-                  <Icon.Calendar className="h-4 w-4" /> Schedule a meeting
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-semibold text-foreground">Up next</h2>
+                  {upNext && <span className="text-xs font-semibold text-primary">{whenLabel}</span>}
+                </div>
+                {upNext ? (
+                  <div className="mt-4 flex items-start gap-3">
+                    <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <span className="text-[10px] font-bold uppercase leading-none">{new Date(upNext.at).toLocaleDateString(undefined, { month: 'short' })}</span>
+                      <span className="mt-0.5 text-base font-bold leading-none">{new Date(upNext.at).getDate()}</span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/dashboard/meetings/${upNext.m.id}`} className="block truncate text-sm font-semibold text-foreground hover:text-primary">{upNext.m.title}</Link>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {new Date(upNext.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} – {new Date(upNext.at + (upNext.m.duration_seconds || 0) * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">No upcoming meetings scheduled.</p>
+                )}
+                <Link href="/dashboard/meetings/new" className={`mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${upNext ? 'bg-primary text-primary-foreground hover:opacity-90' : 'border border-border text-foreground hover:bg-surface-soft'}`}>
+                  {upNext ? <><Icon.Video className="h-4 w-4" /> Join meeting</> : <><Icon.Calendar className="h-4 w-4" /> Schedule a meeting</>}
                 </Link>
               </section>
 
-              <section className="rounded-2xl bg-gradient-to-br from-slate-900 to-violet-950 p-6 text-white shadow-sm">
+              <section className="rounded-2xl bg-ink p-6 text-white shadow-panel">
                 <div className="flex items-center gap-2">
                   <Icon.Sparkles className="h-5 w-5 text-violet-300" />
                   <h2 className="text-base font-semibold">Your AI, one step ahead</h2>
                 </div>
-                <p className="mt-1 text-xs text-slate-300">The important things, without the replay.</p>
-                <div className="mt-4 space-y-3">
+                <p className="mt-1 text-xs text-slate-400">The important things, without the replay.</p>
+                <div className="mt-5 space-y-4">
                   <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Icon.Check className="h-4 w-4 text-violet-300" /></span>
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10"><Icon.Check className="h-4 w-4 text-violet-300" /></span>
                     <div>
                       <p className="text-sm font-semibold">{actionItems.length} action items need a follow-up</p>
-                      <p className="text-xs text-slate-400">Keep things moving.</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-400">Keep things moving.</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Icon.Clock className="h-4 w-4 text-violet-300" /></span>
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10"><Icon.TrendUp className="h-4 w-4 text-violet-300" /></span>
                     <div>
                       <p className="text-sm font-semibold">More focus. Shorter meetings.</p>
-                      <p className="text-xs text-slate-400">Track how your meeting time changes over weeks.</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-400">Your average meeting is {stats.avgLength} minutes across {meetings.length} conversations.</p>
                     </div>
                   </div>
                 </div>
@@ -340,22 +397,29 @@ export default function DashboardPage() {
                 </Link>
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">Your workspace usage</h2>
-                  {planName && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">{planName}</span>}
+                  <h2 className="text-base font-semibold text-foreground">Your workspace usage</h2>
+                  {planName && <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">{planName}</span>}
                 </div>
                 <div className="mt-4 space-y-3 text-sm">
                   <div>
-                    <div className="flex items-center justify-between text-slate-500 dark:text-slate-400"><span>Transcription minutes</span><span className="font-medium text-slate-900 dark:text-white">{usage ? `${usageUsed.toLocaleString()} / ${usageLimit.toLocaleString()}` : '—'}</span></div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                      <div className="h-full rounded-full bg-violet-500" style={{ width: `${usagePct}%` }} />
+                    <div className="flex items-center justify-between text-muted-foreground"><span>Transcription minutes</span><span className="font-semibold text-foreground">{usage ? `${usageUsed.toLocaleString()} / ${usageLimit.toLocaleString()}` : '—'}</span></div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-soft">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${usagePct}%` }} />
                     </div>
                   </div>
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Storage allowance</span>
+                    <span className="font-semibold text-foreground">{storageGB ? `${storageGB} GB` : '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Resets {resetsLabel}</span>
+                    <Link href="/dashboard/billing" className="inline-flex items-center gap-1 font-semibold text-primary hover:opacity-80">
+                      Manage plan <Icon.ArrowUpRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
-                <Link href="/dashboard/billing" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-300">
-                  Manage plan <Icon.Arrow className="h-4 w-4" />
-                </Link>
               </section>
             </div>
           </div>

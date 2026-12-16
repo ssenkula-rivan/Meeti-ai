@@ -2,13 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { meetingsApi } from '@/lib/api';
+import { meetingsApi, getAuthToken} from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
-// Spoken-language options for transcription. "beta" marks languages our
-// speech-to-text provider does not officially support, and "whisperCode" is
-// only set for languages the provider reliably handles; beta languages fall
-// back to automatic detection rather than forcing an unsupported code.
 type LangOption = { code: string; label: string; beta?: boolean; whisperCode?: string };
 const LANGUAGE_OPTIONS: LangOption[] = [
   { code: 'auto', label: 'Auto-detect (default)' },
@@ -63,7 +59,6 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
   useEffect(() => {
     loadMeeting();
     return () => cleanup();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cleanup = () => {
@@ -97,8 +92,6 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
   const startRecording = async () => {
     setError('');
     try {
-      // Persist the per-meeting consent before capture so the server can
-      // enforce it (only active when the recording-consent flag is on).
       await meetingsApi.confirmConsent(params.id);
     } catch {
       setError('Could not record your consent. Please try again.');
@@ -217,7 +210,7 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
       formData.append('language', chosen?.whisperCode || 'auto');
 
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
+      const token = getAuthToken() || '';
       const response = await fetch(`${apiUrl}/upload/meeting/${params.id}/chunk/direct`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },

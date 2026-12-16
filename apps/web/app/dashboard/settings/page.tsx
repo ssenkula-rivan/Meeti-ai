@@ -3,15 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { authApi, oauthApi, type Profile } from '@/lib/api';
+import { authApi, oauthApi, type Profile, getAuthToken, clearAuthToken} from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
 
-/* Account settings — shared dashboard shell (the layout renders the sidebar and
-   top bar, so this page only owns the <main> content). Every control here maps
-   to a real endpoint: profile fields to authApi.updateProfile, the Google card
-   to oauthApi, and account deletion to authApi.deleteAccount. We deliberately
-   leave out things the backend can't back yet (photo upload, phone, MFA,
-   sessions, retention), so nothing here is a dead button. */
 
 const LANGUAGES = [
   { value: 'en', label: 'English' },
@@ -46,14 +40,13 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
     }
     loadProfile();
     loadGoogleStatus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadProfile = async () => {
@@ -73,7 +66,7 @@ export default function SettingsPage() {
     } catch (error: any) {
       console.error('Failed to load profile:', error);
       if (error?.response?.status === 401) {
-        localStorage.removeItem('auth_token');
+        clearAuthToken();
         router.push('/login');
       }
     } finally {
@@ -85,7 +78,7 @@ export default function SettingsPage() {
     try {
       setLoadingGoogle(true);
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'}/integrations/google/status`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` },
+        headers: { Authorization: `Bearer ${getAuthToken()}` },
       });
       if (response.ok) {
         setGoogleStatus(await response.json());
@@ -152,7 +145,7 @@ export default function SettingsPage() {
     setDeleteError('');
     try {
       await authApi.deleteAccount(deletePassword);
-      localStorage.removeItem('auth_token');
+      clearAuthToken();
       router.replace('/');
     } catch (error: any) {
       const status = error?.response?.status;
@@ -208,7 +201,6 @@ export default function SettingsPage() {
       )}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Main column */}
         <div className="space-y-6 lg:col-span-2">
           <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">Personal details</h2>
@@ -318,7 +310,6 @@ export default function SettingsPage() {
             </div>
           </form>
 
-          {/* Connected accounts */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">Connected accounts</h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -381,7 +372,6 @@ export default function SettingsPage() {
             </div>
           </section>
 
-          {/* Danger zone */}
           <section className="rounded-2xl border border-rose-200 bg-white p-6 dark:border-rose-500/20 dark:bg-slate-900">
             <h2 className="text-lg font-bold text-rose-600 dark:text-rose-400">Delete account</h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -412,7 +402,6 @@ export default function SettingsPage() {
           </section>
         </div>
 
-        {/* Right rail */}
         <aside className="space-y-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
             <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Your account</h2>

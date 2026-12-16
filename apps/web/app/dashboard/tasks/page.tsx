@@ -5,11 +5,6 @@ import Link from 'next/link';
 import { actionItemsApi, meetingsApi, type ActionItem, type Meeting } from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
 
-/* Action items screen — layout mirrors the "Action items" frame in Figma
-   (node 110:48765): page header + Export/Add, four metric tiles, an AI
-   banner, a tabbed card with List/Board views, a filter row and a table.
-   The dashboard shell already renders the sidebar + top bar, so this page
-   only owns the <main> content. All data comes from the live API. */
 
 const BASE_SVG = {
   viewBox: '0 0 24 24',
@@ -20,7 +15,6 @@ const BASE_SVG = {
   strokeLinejoin: 'round' as const,
 };
 
-/* Extra icons Figma uses that aren't in the shared set yet. */
 const IconListChecks = ({ className = 'h-5 w-5' }: { className?: string }) => (
   <svg className={className} {...BASE_SVG}><path d="m3 7 2 2 4-4" /><path d="m3 17 2 2 4-4" /><path d="M13 8h8M13 12h8M13 16h8" /></svg>
 );
@@ -192,7 +186,6 @@ export default function TasksPage() {
     else if (fDue === 'overdue') base = base.filter((i) => i.due_date && new Date(i.due_date) < today0 && i.status !== 'completed');
     else if (fDue === 'week') base = base.filter((i) => { if (!i.due_date) return false; const d = new Date(i.due_date); return d >= today0 && d <= weekEnd; });
     return base;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, tab, q, fAssignee, fPriority, fDue]);
 
   const setStatus = async (id: string, status: string) => {
@@ -285,7 +278,6 @@ export default function TasksPage() {
 
   return (
     <main className="flex-1 px-6 py-8">
-      {/* Page introduction */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Action items</h1>
@@ -310,7 +302,6 @@ export default function TasksPage() {
         </div>
       </div>
 
-      {/* Task metrics */}
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard icon={<IconListChecks className="h-5 w-5" />} label="Open action items" value={openItems.length} caption={`Across ${distinctMeetings} meeting${distinctMeetings === 1 ? '' : 's'}`} tone="violet" />
         <MetricCard icon={<Icon.Calendar className="h-5 w-5" />} label="Due today" value={dueToday} caption={now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} tone="amber" />
@@ -318,7 +309,6 @@ export default function TasksPage() {
         <MetricCard icon={<IconCircleCheck className="h-5 w-5" />} label="Completed this month" value={completedThisMonth} caption="A little less on your plate" tone="green" />
       </div>
 
-      {/* AI banner */}
       <div className="mt-6 flex items-start gap-3 rounded-2xl bg-violet-50 p-5 dark:bg-violet-500/10">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white">
           <Icon.Sparkles className="h-5 w-5" />
@@ -329,7 +319,6 @@ export default function TasksPage() {
         </div>
       </div>
 
-      {/* Task views card */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-slate-900">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
           <div className="flex self-start rounded-xl bg-slate-100 p-1 text-sm font-medium dark:bg-white/5">
@@ -356,7 +345,6 @@ export default function TasksPage() {
           </div>
         </div>
 
-        {/* Filters */}
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4 dark:border-white/10">
           <div className="relative min-w-[180px] flex-1">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"><Icon.Search className="h-4 w-4" /></span>
@@ -527,7 +515,6 @@ export default function TasksPage() {
         )}
       </section>
 
-      {/* Add Action Item modal */}
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900">

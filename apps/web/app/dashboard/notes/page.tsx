@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { notesApi, authApi, type MeetingTemplate, type ManualNote } from '@/lib/api';
+import { notesApi, authApi, type MeetingTemplate, type ManualNote, getAuthToken} from '@/lib/api';
 import { AppShell } from '@/components/AppShell';
 import { Card, PageHeader, Badge } from '@/components/ui';
 
@@ -18,13 +18,12 @@ export default function NotesListPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
     }
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const load = async () => {
@@ -110,7 +109,6 @@ export default function NotesListPage() {
           </div>
         )}
 
-        {/* Quick create */}
         <Card className="p-6">
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Start a new note
@@ -152,7 +150,6 @@ export default function NotesListPage() {
           )}
         </Card>
 
-        {/* Notes list */}
         <div className="space-y-3">
           <h2 className="text-lg font-bold text-foreground">
             Your notes <span className="text-sm font-normal text-muted-foreground">({notes.length})</span>

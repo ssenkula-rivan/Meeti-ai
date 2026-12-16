@@ -1,7 +1,5 @@
 import Link from 'next/link';
 
-/* Small presentational primitives used by the redesigned pages.
-   They rely on the semantic theme tokens so they work in light + dark. */
 
 export function Card({
   children,

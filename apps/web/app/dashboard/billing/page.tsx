@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { billingApi, authApi, type UsageSummary } from '@/lib/api';
+import { billingApi, authApi, type UsageSummary, getAuthToken} from '@/lib/api';
 import { AppShell } from '@/components/AppShell';
 import { Card, PageHeader, Badge } from '@/components/ui';
 
@@ -47,13 +47,12 @@ export default function BillingPage() {
   const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
     }
     loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadData = async () => {
@@ -75,13 +74,11 @@ export default function BillingPage() {
     }
   };
 
-  // Upgrade does not self-activate; the server enforces payment.
   const handleUpgrade = async (plan: Plan) => {
     setBusyPlan(plan.id);
     setMessage(null);
     try {
       await billingApi.startCheckout(plan.id);
-      // Would redirect if a payment provider were configured.
       setMessage({ tone: 'info', text: 'Redirecting to secure checkout…' });
     } catch (err: any) {
       const text =
@@ -138,7 +135,6 @@ export default function BillingPage() {
           </div>
         )}
 
-        {/* Current plan + usage */}
         <Card className="p-6">
           <div className="mb-4 flex items-center justify-between">
             <div>
@@ -186,7 +182,6 @@ export default function BillingPage() {
           )}
         </Card>
 
-        {/* Plans */}
         <div>
           <h2 className="mb-4 text-xl font-bold text-foreground">Choose a plan</h2>
           <div className="grid gap-6 md:grid-cols-3">

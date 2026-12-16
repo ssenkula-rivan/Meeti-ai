@@ -8,8 +8,7 @@ import {
   webhooksApi,
   type ApiKeyItem,
   type WebhookItem,
-  type WebhookDelivery,
-} from '@/lib/api';
+  type WebhookDelivery, getAuthToken} from '@/lib/api';
 
 export default function DeveloperPage() {
   const router = useRouter();
@@ -19,7 +18,6 @@ export default function DeveloperPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // New API Key Modal
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [keyName, setKeyName] = useState('');
   const [keyScopes, setKeyScopes] = useState<string[]>(['read', 'write']);
@@ -27,21 +25,19 @@ export default function DeveloperPage() {
   const [creatingKey, setCreatingKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
-  // New Webhook Modal
   const [showWebhookModal, setShowWebhookModal] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookDescription, setWebhookDescription] = useState('');
   const [selectedEvents, setSelectedEvents] = useState<string[]>(['meeting.completed']);
   const [creatingWebhook, setCreatingWebhook] = useState(false);
 
-  // Webhook Deliveries Modal
   const [showDeliveriesModal, setShowDeliveriesModal] = useState(false);
   const [activeWebhook, setActiveWebhook] = useState<WebhookItem | null>(null);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [loadingDeliveries, setLoadingDeliveries] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
@@ -211,7 +207,6 @@ export default function DeveloperPage() {
           </div>
         )}
 
-        {/* Tab Headers */}
         <div className="flex border-b border-slate-200 mb-8 gap-8">
           <button
             onClick={() => setActiveTab('keys')}
@@ -245,7 +240,6 @@ export default function DeveloperPage() {
           </button>
         </div>
 
-        {/* Tab: API Keys */}
         {activeTab === 'keys' && (
           <div>
             {loading ? (
@@ -320,7 +314,6 @@ export default function DeveloperPage() {
           </div>
         )}
 
-        {/* Tab: Webhooks */}
         {activeTab === 'webhooks' && (
           <div>
             {loading ? (
@@ -399,7 +392,6 @@ export default function DeveloperPage() {
           </div>
         )}
 
-        {/* Tab: API Docs */}
         {activeTab === 'docs' && (
           <div className="bg-white rounded-2xl border border-slate-200/80 p-8 shadow-xs space-y-8">
             <div>
@@ -409,7 +401,6 @@ export default function DeveloperPage() {
               </p>
             </div>
 
-            {/* List Meetings */}
             <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/50">
               <div className="flex items-center gap-2.5 mb-2">
                 <span className="px-2.5 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold font-mono">GET</span>
@@ -422,7 +413,6 @@ export default function DeveloperPage() {
               </pre>
             </div>
 
-            {/* Get Meeting Notes */}
             <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/50">
               <div className="flex items-center gap-2.5 mb-2">
                 <span className="px-2.5 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold font-mono">GET</span>
@@ -435,7 +425,6 @@ export default function DeveloperPage() {
               </pre>
             </div>
 
-            {/* Create Meeting */}
             <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/50">
               <div className="flex items-center gap-2.5 mb-2">
                 <span className="px-2.5 py-0.5 bg-violet-600 text-white rounded text-xs font-bold font-mono">POST</span>
@@ -456,7 +445,6 @@ export default function DeveloperPage() {
           </div>
         )}
 
-        {/* Modal: Generate API Key */}
         {showKeyModal && (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
             <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
@@ -563,7 +551,6 @@ export default function DeveloperPage() {
           </div>
         )}
 
-        {/* Modal: Add Webhook */}
         {showWebhookModal && (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
             <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
@@ -637,7 +624,6 @@ export default function DeveloperPage() {
           </div>
         )}
 
-        {/* Modal: Webhook Deliveries Log */}
         {showDeliveriesModal && (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
             <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 max-h-[80vh] flex flex-col">

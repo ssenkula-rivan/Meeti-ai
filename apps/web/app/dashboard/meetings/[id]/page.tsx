@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   meetingsApi,
   actionItemsApi,
   transcriptsApi,
+  notesApi,
   integrationsApi,
   slackApi,
   exportsApi,
@@ -15,15 +16,11 @@ import {
   type MeetingSummary,
   type MeetingDecision,
   type TranscriptSegment,
+  type Speaker,
 } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
-/* Meeting detail — matches the Meeti design. Rendered inside the shared
-   dashboard shell (Sidebar + TopBar), so this page owns only the content:
-   a header with Export/Share, a two-column body (tabs + right rail) and the
-   working modals. Tabs are limited to what the API actually returns (summary,
-   transcript, actions, decisions, risks, follow-ups) — the design's Questions /
-   Files / Activity tabs have no backing endpoint, so we do not fake them. */
+type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'risks' | 'followups' | 'files';
 
 const TRANSLATION_LANGUAGES = [
   { code: 'sw', label: 'Swahili' },
@@ -34,7 +31,62 @@ const TRANSLATION_LANGUAGES = [
   { code: 'ar', label: 'Arabic' },
 ];
 
-type TabKey = 'notes' | 'actions' | 'decisions' | 'risks' | 'followups' | 'transcript';
+const TYPE_LABELS: Record<string, string> = {
+  business: 'Business meeting',
+  team: 'Team meeting',
+  client: 'Client meeting',
+  interview: 'Interview',
+  standup: 'Standup',
+  lecture: 'Class',
+  class: 'Class',
+  research: 'Research',
+  church: 'Church meeting',
+  general: 'General',
+  personal: 'Personal notes',
+};
+
+const PAGE_PASSAGES = 25;
+
+function clock(total?: number) {
+  if (total === undefined || total === null || Number.isNaN(total)) return '00:00';
+  const mins = Math.floor(total / 60);
+  const secs = Math.floor(total % 60);
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+function longClock(total?: number) {
+  if (!total) return '';
+  const mins = Math.floor(total / 60);
+  const secs = Math.floor(total % 60);
+  return `${mins} min ${secs.toString().padStart(2, '0')} sec`;
+}
+
+function initials(name: string) {
+  const bits = name.trim().split(/\s+/).filter(Boolean);
+  if (!bits.length) return '?';
+  if (bits.length === 1) return bits[0].slice(0, 2).toUpperCase();
+  return (bits[0][0] + bits[bits.length - 1][0]).toUpperCase();
+}
+
+function prettyType(type?: string) {
+  if (!type) return 'Meeting';
+  return TYPE_LABELS[type] || type.replace(/_/g, ' ');
+}
+
+function confidenceTone(value?: number) {
+  if (value === undefined || value === null) return null;
+  const pct = value > 1 ? Math.round(value) : Math.round(value * 100);
+  if (pct >= 90) return { label: `${pct}% · High`, cls: 'text-success' };
+  return { label: `${pct}% · Review`, cls: 'text-amber-700' };
+}
+
+function firstSentence(text?: string) {
+  if (!text) return '';
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const stop = clean.search(/[.!?](\s|$)/);
+  const head = stop > 0 ? clean.slice(0, stop + 1) : clean;
+  return head.length > 110 ? `${head.slice(0, 107).trimEnd()}…` : head;
+}
 
 export default function MeetingDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
@@ -45,35 +97,24 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [followUps, setFollowUps] = useState<any[]>([]);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
-  const [activeTab, setActiveTab] = useState<TabKey>('notes');
+  const [speakers, setSpeakers] = useState<Speaker[]>([]);
+  const [participants, setParticipants] = useState<Array<{ id: string; name: string; email?: string }>>([]);
+  const [activeTab, setActiveTab] = useState<TabKey>('summary');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editType, setEditType] = useState('business');
-  const [copyNotification, setCopyNotification] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
-  const [showShareMenu, setShowShareMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
-  const [dragOver, setDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [copyNote, setCopyNote] = useState('');
 
-  // Audio player state
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState(1);
-
-  // Translation state
   const [selectedLang, setSelectedLang] = useState('sw');
   const [translating, setTranslating] = useState(false);
-  const [translatedData, setTranslatedData] = useState<any | null>(null);
+  const [translated, setTranslated] = useState<any | null>(null);
 
-  // Email share modal state
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [emailRecipients, setEmailRecipients] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
@@ -81,7 +122,6 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [emailSuccess, setEmailSuccess] = useState(false);
   const [googleStatus, setGoogleStatus] = useState<any>(null);
 
-  // Slack share modal state
   const [showSlackModal, setShowSlackModal] = useState(false);
   const [slackStatus, setSlackStatus] = useState<any>(null);
   const [slackChannels, setSlackChannels] = useState<any[]>([]);
@@ -90,25 +130,29 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [slackSuccess, setSlackSuccess] = useState(false);
   const [slackError, setSlackError] = useState('');
 
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [rate, setRate] = useState(1);
+  const [followPlayback, setFollowPlayback] = useState(true);
+
+  const [query, setQuery] = useState('');
+  const [speakerFilter, setSpeakerFilter] = useState('all');
+  const [visible, setVisible] = useState(PAGE_PASSAGES);
+  const [renameId, setRenameId] = useState('');
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
+
   useEffect(() => {
-    loadAllMeetingData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    load();
   }, [params.id]);
 
-  const loadAllMeetingData = async () => {
+  const load = async () => {
     try {
       setLoading(true);
-      const [
-        meetingRes,
-        summaryRes,
-        decisionsRes,
-        risksRes,
-        followUpsRes,
-        actionsRes,
-        segmentsRes,
-        googleStatusRes,
-        slackStatusRes,
-      ] = await Promise.all([
+      const [meetingRes, summaryRes, decisionsRes, risksRes, followUpsRes, actionsRes, segmentsRes, speakersRes, noteRes, googleRes, slackRes] = await Promise.all([
         meetingsApi.get(params.id),
         meetingsApi.getSummary(params.id).catch(() => ({ data: {} })),
         meetingsApi.getDecisions(params.id).catch(() => ({ data: [] })),
@@ -116,6 +160,8 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
         meetingsApi.getFollowUps(params.id).catch(() => ({ data: [] })),
         actionItemsApi.getByMeeting(params.id).catch(() => ({ data: [] })),
         transcriptsApi.getSegments(params.id).catch(() => ({ data: [] })),
+        transcriptsApi.getSpeakers(params.id).catch(() => ({ data: [] })),
+        notesApi.get(params.id).catch(() => ({ data: {} })),
         integrationsApi.getGoogleStatus().catch(() => ({ data: { connected: false } })),
         slackApi.getStatus().catch(() => ({ data: { connected: false } })),
       ]);
@@ -129,180 +175,216 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
       setFollowUps(followUpsRes.data || []);
       setActionItems(actionsRes.data || []);
       setSegments(segmentsRes.data || []);
-      setGoogleStatus(googleStatusRes.data);
-      const sData: any = slackStatusRes.data;
-      setSlackStatus(sData);
-      if (sData?.connected) {
-        setSelectedSlackChannel(sData.defaultChannelId || '');
-        slackApi.listChannels().then((res) => setSlackChannels(res.data || [])).catch(() => {});
+      setSpeakers(speakersRes.data || []);
+      setParticipants((noteRes.data as any)?.participants || []);
+      setGoogleStatus(googleRes.data);
+      setSlackStatus(slackRes.data);
+      if ((slackRes.data as any)?.connected) {
+        setSelectedSlackChannel((slackRes.data as any).defaultChannelId || '');
+        slackApi.listChannels().then((res) => setSlackChannels(res.data || [])).catch(() => null);
       }
-      setEmailSubject(`Meeting Notes: ${meetingRes.data.title}`);
-    } catch (err: any) {
+      setEmailSubject(`Meeting notes: ${meetingRes.data.title}`);
+    } catch {
       setError('Failed to load meeting information');
-      console.error('Error loading meeting data:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSaveEdit = async () => {
+  const totalDuration = duration || meeting?.duration_seconds || segments[segments.length - 1]?.end_time || 0;
+
+  const speakerKey = (seg: TranscriptSegment) => seg.speaker_id || seg.speaker_label || seg.speaker_name || 'unknown';
+
+  const speakerName = (seg: TranscriptSegment) => {
+    const named = seg.speaker_name || seg.speaker_label || 'Speaker';
+    const match = speakers.find((s) => s.id === seg.speaker_id || s.speaker_label === seg.speaker_label);
+    return match?.display_name || named;
+  };
+
+  const people = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; passages: number; speakerId?: string }>();
+    for (const seg of segments) {
+      const key = speakerKey(seg);
+      const current = map.get(key);
+      if (current) current.passages += 1;
+      else {
+        const match = speakers.find((s) => s.id === seg.speaker_id || s.speaker_label === seg.speaker_label);
+        map.set(key, { key, name: speakerName(seg), passages: 1, speakerId: match?.id });
+      }
+    }
+    const list = [...map.values()];
+    for (const p of participants) {
+      if (!list.some((x) => x.name.toLowerCase() === p.name.toLowerCase())) {
+        list.push({ key: `participant-${p.id}`, name: p.name, passages: 0 });
+      }
+    }
+    return list;
+  }, [segments, speakers, participants]);
+
+  const filteredSegments = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return segments.filter((seg) => {
+      if (speakerFilter !== 'all' && speakerKey(seg) !== speakerFilter) return false;
+      if (!needle) return true;
+      return seg.text.toLowerCase().includes(needle) || speakerName(seg).toLowerCase().includes(needle);
+    });
+  }, [segments, query, speakerFilter]);
+
+  const shownSegments = filteredSegments.slice(0, visible);
+
+  const activeSegment = useMemo(() => {
+    if (!currentTime) return null;
+    return segments.find((seg) => currentTime >= seg.start_time && currentTime < (seg.end_time || seg.start_time + 1)) || null;
+  }, [segments, currentTime]);
+
+  useEffect(() => {
+    if (!followPlayback || !activeSegment || activeTab !== 'transcript') return;
+    const node = rowRefs.current[activeSegment.id || String(activeSegment.segment_index)];
+    if (node) node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [activeSegment, followPlayback, activeTab]);
+
+  const uncertainCount = segments.filter((seg) => {
+    const tone = confidenceTone(seg.confidence);
+    return tone ? tone.cls !== 'text-success' : false;
+  }).length;
+
+  const keyPoints = ((summary as any)?.key_points || []) as string[];
+  const sentiment = (summary as any)?.sentiment as string | undefined;
+
+  const jumpTo = (seconds?: number) => {
+    if (seconds === undefined || seconds === null) return;
+    if (meeting?.audio_url) {
+      setActiveTab('transcript');
+      const el = audioRef.current;
+      if (el) {
+        el.currentTime = seconds;
+        setCurrentTime(seconds);
+        if (!isPlaying) {
+          el.play();
+          setIsPlaying(true);
+        }
+      }
+      const target = segments.find((seg) => seconds >= seg.start_time && seconds < (seg.end_time || seg.start_time + 1));
+      if (target) {
+        const index = filteredSegments.findIndex((seg) => seg.id === target.id);
+        if (index >= visible) setVisible(Math.ceil((index + 1) / PAGE_PASSAGES) * PAGE_PASSAGES);
+      }
+    } else {
+      setActiveTab('transcript');
+    }
+  };
+
+  const moments = useMemo(() => {
+    const picks: { label: string; at: number }[] = [];
+    for (const d of decisions) {
+      if (d.source_timestamp !== undefined && d.source_timestamp !== null) picks.push({ label: d.decision, at: d.source_timestamp });
+    }
+    for (const a of actionItems) {
+      if (a.source_timestamp !== undefined && a.source_timestamp !== null) picks.push({ label: a.task, at: a.source_timestamp });
+    }
+    if (!picks.length) {
+      for (const seg of segments) {
+        if (seg.text.length > 40) picks.push({ label: seg.text, at: seg.start_time });
+        if (picks.length >= 3) break;
+      }
+    }
+    return picks.sort((x, y) => x.at - y.at).slice(0, 4);
+  }, [decisions, actionItems, segments]);
+
+  const seek = (seconds: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.currentTime = seconds;
+    setCurrentTime(seconds);
+    if (!isPlaying) {
+      el.play();
+      setIsPlaying(true);
+    }
+  };
+
+  const togglePlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      el.pause();
+      setIsPlaying(false);
+    } else {
+      el.play();
+      setIsPlaying(true);
+    }
+  };
+
+  const changeRate = (value: number) => {
+    setRate(value);
+    if (audioRef.current) audioRef.current.playbackRate = value;
+  };
+
+  const saveEdit = async () => {
     if (!editTitle.trim()) return;
     try {
       const res = await meetingsApi.update(params.id, { title: editTitle, meeting_type: editType });
       setMeeting(res.data);
       setIsEditing(false);
-    } catch (err) {
-      alert('Failed to update meeting details');
+    } catch {
+      setError('Failed to update meeting details');
     }
   };
 
-  const handleToggleActionStatus = async (item: ActionItem) => {
+  const toggleAction = async (item: ActionItem) => {
     const nextStatus = item.status === 'completed' ? 'pending' : 'completed';
+    setActionItems((prev) => prev.map((a) => (a.id === item.id ? { ...a, status: nextStatus } : a)));
     try {
       await actionItemsApi.updateStatus(item.id, nextStatus);
-      setActionItems((prev) => prev.map((a) => (a.id === item.id ? { ...a, status: nextStatus } : a)));
-    } catch (err) {
-      console.error('Failed to update task status:', err);
+    } catch {
+      setActionItems((prev) => prev.map((a) => (a.id === item.id ? { ...a, status: item.status } : a)));
     }
   };
 
-  const handleTranslate = async () => {
+  const saveSpeaker = async () => {
+    if (!renameId || !renameValue.trim()) return;
+    setRenaming(true);
+    try {
+      await transcriptsApi.updateSpeaker(renameId, renameValue.trim());
+      const target = speakers.find((s) => s.id === renameId);
+      setSegments((prev) => prev.map((seg) => (target && seg.speaker_label === target.speaker_label ? { ...seg, speaker_name: renameValue.trim() } : seg)));
+      setSpeakers((prev) => prev.map((s) => (s.id === renameId ? { ...s, display_name: renameValue.trim() } : s)));
+      setRenameId('');
+      setRenameValue('');
+    } catch {
+      setCopyNote('Speaker rename failed');
+      setTimeout(() => setCopyNote(''), 2500);
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const translate = async () => {
     setTranslating(true);
     try {
-      const res = await meetingsApi.translate(params.id, selectedLang, {
-        translateSegments: true,
-        translateDecisions: true,
-        translateActionItems: true,
-      });
-      setTranslatedData(res.data as any);
+      const res = await meetingsApi.translate(params.id, selectedLang, { translateSegments: true, translateDecisions: true, translateActionItems: true });
+      setTranslated(res.data as any);
     } catch (err: any) {
-      const serverMsg = err?.response?.data?.error || err?.response?.data?.message;
-      alert(serverMsg || 'Translation failed. The AI service is unavailable right now — it may be out of credit or misconfigured.');
+      const msg = err?.response?.data?.error || err?.response?.data?.message;
+      setError(msg || 'Translation failed. The AI service is unavailable right now.');
     } finally {
       setTranslating(false);
     }
   };
 
-  const handleSendEmailShare = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const emails = emailRecipients.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x.includes('@'));
-    if (emails.length === 0) {
-      alert('Please enter at least one valid recipient email address.');
-      return;
-    }
-    setSendingEmail(true);
-    try {
-      await meetingsApi.shareEmail(params.id, { recipients: emails, subject: emailSubject });
-      setEmailSuccess(true);
-      setTimeout(() => { setShowEmailModal(false); setEmailSuccess(false); setEmailRecipients(''); }, 2000);
-    } catch (err) {
-      alert('Failed to send email notes.');
-    } finally {
-      setSendingEmail(false);
-    }
-  };
-
-  const handleSaveToDrive = async (format: 'doc' | 'pdf' = 'doc') => {
-    setShowShareMenu(false);
-    try {
-      const response = await integrationsApi.saveToDrive(params.id, format);
-      if (response.data.webViewLink) window.open(response.data.webViewLink, '_blank');
-      alert('Meeting notes saved to Google Drive successfully!');
-    } catch (err: any) {
-      const errorMsg = err?.response?.data?.error || 'Failed to save to Google Drive. Please ensure you have connected your Google account with Drive access.';
-      alert(errorMsg);
-    }
-  };
-
-  const handleSendViaGmail = async () => {
-    if (!emailRecipients) {
-      alert('Please enter recipient email addresses first.');
-      return;
-    }
-    const emails = emailRecipients.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x.includes('@'));
-    if (emails.length === 0) {
-      alert('Please enter at least one valid recipient email address.');
-      return;
-    }
-    setSendingEmail(true);
-    try {
-      await integrationsApi.sendGmail(params.id, emails, emailSubject);
-      setEmailSuccess(true);
-      setTimeout(() => { setShowEmailModal(false); setEmailSuccess(false); setEmailRecipients(''); }, 2000);
-    } catch (err: any) {
-      const errorMsg = err?.response?.data?.error || 'Failed to send via Gmail. Please ensure you have connected your Google account with Gmail access.';
-      alert(errorMsg);
-    } finally {
-      setSendingEmail(false);
-    }
-  };
-
-  const handleSendToSlack = async () => {
-    setSendingSlack(true);
-    setSlackError('');
-    try {
-      await slackApi.sendMeetingNotes(params.id, selectedSlackChannel || undefined);
-      setSlackSuccess(true);
-      setTimeout(() => { setShowSlackModal(false); setSlackSuccess(false); }, 2000);
-    } catch (err: any) {
-      setSlackError(err?.response?.data?.message || 'Failed to send notes to Slack');
-    } finally {
-      setSendingSlack(false);
-    }
-  };
-
-  const generateNotesContent = () => {
+  const notesText = () => {
     if (!meeting) return '';
-    let text = `# ${meeting.title}\n`;
-    text += `Date: ${formatDate(meeting.created_at)}\n`;
-    text += `Status: ${meeting.status}\n`;
-    if (meeting.meeting_type) text += `Type: ${meeting.meeting_type.replace('_', ' ')}\n`;
-    if (meeting.duration_seconds) text += `Duration: ${formatSeconds(meeting.duration_seconds)}\n`;
-    text += `\n`;
-    if (summary?.executive_summary) text += `## Executive Summary\n${summary.executive_summary}\n\n`;
-    if (summary?.summary) text += `## Detailed Summary\n${summary.summary}\n\n`;
-    if (decisions.length > 0) {
-      text += `## Key Decisions\n`;
-      decisions.forEach((d) => { text += `- ${d.decision}\n`; });
-      text += `\n`;
-    }
-    if (actionItems.length > 0) {
-      text += `## Action Items\n`;
-      actionItems.forEach((a) => {
-        const statusMark = a.status === 'completed' ? '[x]' : '[ ]';
-        const assignee = a.assignee ? ` (${a.assignee})` : '';
-        const due = a.due_date ? ` - Due: ${new Date(a.due_date).toLocaleDateString()}` : '';
-        text += `${statusMark} ${a.task}${assignee}${due}\n`;
-      });
-      text += `\n`;
-    }
-    if (segments.length > 0) {
-      text += `## Transcript\n`;
-      segments.forEach((s) => {
-        const time = formatSeconds(s.start_time);
-        text += `[${time}] ${s.speaker_name || s.speaker_label || 'Speaker'}: ${s.text}\n`;
-      });
-    }
-    return text;
+    const lines = [`# ${meeting.title}`, `Date: ${new Date(meeting.created_at).toLocaleString()}`, `Status: ${meeting.status}`, ''];
+    if (summary?.executive_summary) lines.push('## Executive summary', summary.executive_summary, '');
+    if (summary?.summary) lines.push('## Summary', summary.summary, '');
+    if (keyPoints.length) lines.push('## Key points', ...keyPoints.map((p) => `- ${p}`), '');
+    if (decisions.length) lines.push('## Decisions', ...decisions.map((d) => `- ${d.decision}`), '');
+    if (actionItems.length) lines.push('## Action items', ...actionItems.map((a) => `- [${a.status === 'completed' ? 'x' : ' '}] ${a.task}${a.assignee ? ` (${a.assignee})` : ''}`), '');
+    if (segments.length) lines.push('## Transcript', ...segments.map((s) => `[${clock(s.start_time)}] ${speakerName(s)}: ${s.text}`));
+    return lines.join('\n');
   };
 
-  const handleCopyNotes = () => {
-    const text = generateNotesContent();
-    if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopyNotification(true);
-    setShowMoreMenu(false);
-    setTimeout(() => setCopyNotification(false), 2500);
-  };
-
-  const handleDownloadFile = (extension: 'md' | 'txt') => {
-    const text = generateNotesContent();
-    if (!text || !meeting) return;
-    const safeTitle = (meeting.title || 'meeting-notes').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
-    const filename = `${safeTitle || 'meeting-notes'}.${extension}`;
-    const mimeType = extension === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
-    const blob = new Blob([text], { type: mimeType });
-    const url = URL.createObjectURL(blob);
+  const download = (filename: string, text: string, mime = 'text/plain;charset=utf-8') => {
+    const url = URL.createObjectURL(new Blob([text], { type: mime }));
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
@@ -310,651 +392,979 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    setShowExportMenu(false);
   };
 
-  const handlePrint = () => {
-    setShowExportMenu(false);
-    window.open(`/api/meetings/${params.id}/export/html`, '_blank');
-  };
+  const slug = (meeting?.title || 'meeting').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'meeting';
 
-  const handleDelete = async () => {
+  const copyNotes = async () => {
+    const text = notesText();
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    setCopyNote('Notes copied to clipboard');
     setShowMoreMenu(false);
-    if (!confirm('Are you sure you want to permanently delete this meeting?')) return;
+    setTimeout(() => setCopyNote(''), 2500);
+  };
+
+  const removeMeeting = async () => {
+    setShowMoreMenu(false);
+    if (!window.confirm('Delete this meeting and its notes permanently?')) return;
     try {
       await meetingsApi.delete(params.id);
       router.push('/dashboard/meetings');
-    } catch (err) {
+    } catch {
       setError('Failed to delete meeting');
     }
   };
 
-  const handleReprocess = async () => {
+  const archiveMeeting = async () => {
+    setShowMoreMenu(false);
+    try {
+      const res = await meetingsApi.update(params.id, { status: 'archived' } as Partial<Meeting>);
+      setMeeting(res.data);
+    } catch {
+      setError('Failed to archive meeting');
+    }
+  };
+
+  const reprocess = async () => {
     setShowMoreMenu(false);
     try {
       await meetingsApi.process(params.id);
       router.push(`/dashboard/meetings/${params.id}/processing`);
-    } catch (err) {
-      alert('Failed to start processing');
+    } catch {
+      setError('Failed to start processing');
     }
   };
 
-  const handleAudioUpload = async (file: File) => {
-    const allowed = ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/x-m4a', 'audio/m4a', 'video/webm'];
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    const extAllowed = ['webm', 'mp4', 'mp3', 'ogg', 'wav', 'm4a'];
-    if (!allowed.includes(file.type) && !extAllowed.includes(ext || '')) {
-      setUploadError('Unsupported file type. Please upload .mp3, .wav, .m4a, .webm, or .ogg');
-      return;
-    }
-    if (file.size > 200 * 1024 * 1024) {
-      setUploadError('File is too large. Maximum size is 200 MB.');
-      return;
-    }
-    setUploading(true);
-    setUploadError('');
-    setUploadProgress(0);
-    try {
-      await meetingsApi.uploadAudio(params.id, file, (pct) => setUploadProgress(pct));
-      await meetingsApi.stop(params.id);
-      router.push(`/dashboard/meetings/${params.id}/processing`);
-    } catch (err: any) {
-      setUploadError(err?.response?.data?.error || 'Upload failed. Please try again.');
-      setUploading(false);
-    }
-  };
-
-  const handleFileDrop = (e: React.DragEvent<HTMLDivElement>) => {
+  const sendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleAudioUpload(file);
-  };
-
-  const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) handleAudioUpload(file);
-  };
-
-  const handleSeek = (time: number) => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = time;
-      setCurrentTime(time);
-      if (!isPlaying) {
-        audioRef.current.play();
-        setIsPlaying(true);
-      }
+    const emails = emailRecipients.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x.includes('@'));
+    if (!emails.length) return;
+    setSendingEmail(true);
+    try {
+      await meetingsApi.shareEmail(params.id, { recipients: emails, subject: emailSubject });
+      setEmailSuccess(true);
+      setTimeout(() => {
+        setShowEmailModal(false);
+        setEmailSuccess(false);
+        setEmailRecipients('');
+      }, 1800);
+    } catch {
+      setError('Failed to send email notes');
+    } finally {
+      setSendingEmail(false);
     }
   };
 
-  const togglePlayPause = () => {
-    if (audioRef.current) {
-      if (isPlaying) { audioRef.current.pause(); setIsPlaying(false); }
-      else { audioRef.current.play(); setIsPlaying(true); }
+  const sendGmail = async () => {
+    const emails = emailRecipients.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x.includes('@'));
+    if (!emails.length) return;
+    setSendingEmail(true);
+    try {
+      await integrationsApi.sendGmail(params.id, emails, emailSubject);
+      setEmailSuccess(true);
+      setTimeout(() => {
+        setShowEmailModal(false);
+        setEmailSuccess(false);
+      }, 1800);
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Failed to send via Gmail');
+    } finally {
+      setSendingEmail(false);
     }
   };
 
-  const handleSpeedChange = (speed: number) => {
-    setPlaybackRate(speed);
-    if (audioRef.current) audioRef.current.playbackRate = speed;
+  const sendSlack = async () => {
+    setSendingSlack(true);
+    setSlackError('');
+    try {
+      await slackApi.sendMeetingNotes(params.id, selectedSlackChannel || undefined);
+      setSlackSuccess(true);
+      setTimeout(() => {
+        setShowSlackModal(false);
+        setSlackSuccess(false);
+      }, 1800);
+    } catch (err: any) {
+      setSlackError(err?.response?.data?.message || 'Failed to send notes to Slack');
+    } finally {
+      setSendingSlack(false);
+    }
   };
 
-  const formatDate = (dateString: string) =>
-    new Date(dateString).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-
-  const formatSeconds = (totalSeconds?: number) => {
-    if (totalSeconds === undefined || totalSeconds === null) return '00:00';
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = Math.floor(totalSeconds % 60);
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  const saveToDrive = async () => {
+    setShowShareMenu(false);
+    try {
+      const res = await integrationsApi.saveToDrive(params.id, 'doc');
+      if (res.data.webViewLink) window.open(res.data.webViewLink, '_blank');
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Failed to save to Google Drive');
+    }
   };
 
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center py-24">
-        <div className="text-sm font-medium text-slate-400">Loading meeting notes...</div>
+        <p className="text-sm font-medium text-muted-foreground">Loading meeting notes…</p>
       </div>
     );
   }
 
-  if (error || !meeting) {
+  if (error && !meeting) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 py-24">
-        <div className="text-sm font-medium text-red-600 dark:text-red-400">{error || 'Meeting not found'}</div>
-        <Link href="/dashboard/meetings" className="text-sm font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-300">
-          Return to meetings
-        </Link>
+        <p className="text-sm font-medium text-destructive">{error}</p>
+        <Link href="/dashboard/meetings" className="text-sm font-semibold text-primary hover:underline">Return to meetings</Link>
       </div>
     );
   }
 
+  if (!meeting) return null;
+
   const tabs: { key: TabKey; label: string; count?: number }[] = [
-    { key: 'notes', label: 'Summary' },
+    { key: 'summary', label: 'Summary', count: summary?.summary || summary?.executive_summary ? 1 : 0 },
     { key: 'transcript', label: 'Transcript', count: segments.length },
     { key: 'actions', label: 'Actions', count: actionItems.length },
     { key: 'decisions', label: 'Decisions', count: decisions.length },
     { key: 'risks', label: 'Risks', count: risks.length },
     { key: 'followups', label: 'Follow-ups', count: followUps.length },
+    { key: 'files', label: 'Files', count: (meeting.audio_url ? 1 : 0) + (segments.length ? 2 : 0) + 2 },
   ];
 
-  const metaLine = [
-    formatDate(meeting.created_at),
-    new Date(meeting.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-    meeting.duration_seconds ? `${Math.round(meeting.duration_seconds / 60)} min` : null,
-    (meeting.meeting_type || 'General').replace('_', ' '),
-  ].filter(Boolean).join(' · ');
+  const startedAt = meeting.started_at || meeting.created_at;
+  const metaBits = [
+    new Date(startedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+    new Date(startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+    meeting.duration_seconds ? longClock(meeting.duration_seconds) : null,
+    prettyType(meeting.meeting_type),
+  ].filter(Boolean);
 
-  const pendingActions = actionItems.filter((a) => a.status !== 'completed');
+  const openActions = actionItems.filter((a) => a.status !== 'completed');
+  const headline = firstSentence(summary?.executive_summary || summary?.summary);
 
   return (
-    <main className="flex-1 px-6 py-8">
-      <div className="mx-auto max-w-7xl">
-        {/* Eyebrow */}
-        <div className="flex items-center justify-between text-xs font-medium text-slate-400">
-          <span className="uppercase tracking-wide">Meeting detail</span>
-          <span>Private by default</span>
+    <main className="flex-1 px-5 py-7 lg:px-8">
+      <div className="mx-auto max-w-[1220px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <span>Meeting detail</span>
+          <span className="normal-case tracking-normal">Private by default</span>
         </div>
 
-        {/* Header */}
-        <div className="mt-2 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
+        <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
             {isEditing ? (
               <div className="space-y-3">
                 <input
-                  type="text"
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full max-w-xl rounded-lg border border-slate-300 px-3 py-1.5 text-xl font-bold text-slate-900 focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 dark:border-white/15 dark:bg-slate-900 dark:text-white"
+                  className="w-full max-w-xl rounded-xl border border-input bg-card px-3 py-2 text-xl font-bold text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
                 />
                 <div className="flex items-center gap-2">
                   <select
                     value={editType}
                     onChange={(e) => setEditType(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 focus:outline-none dark:border-white/15 dark:bg-slate-900 dark:text-slate-200"
+                    className="rounded-xl border border-input bg-card px-3 py-1.5 text-sm text-foreground focus:outline-none"
                   >
-                    <option value="business">Business Meeting</option>
-                    <option value="interview">Interview</option>
-                    <option value="standup">Standup</option>
-                    <option value="lecture">Lecture / Class</option>
-                    <option value="general">General</option>
+                    {['business', 'team', 'client', 'interview', 'standup', 'lecture', 'research', 'church', 'personal', 'general'].map((t) => (
+                      <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>
+                    ))}
                   </select>
-                  <button onClick={handleSaveEdit} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Save</button>
-                  <button onClick={() => setIsEditing(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/15 dark:text-slate-300 dark:hover:bg-white/5">Cancel</button>
+                  <button onClick={saveEdit} className="rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90">Save</button>
+                  <button onClick={() => setIsEditing(false)} className="rounded-xl border border-border px-3.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-surface-soft">Cancel</button>
                 </div>
               </div>
             ) : (
               <div className="flex items-center gap-3">
-                <h1 className="truncate text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{meeting.title}</h1>
+                <h1 className="truncate text-[28px] font-bold tracking-tight text-foreground">{meeting.title}</h1>
                 <button
                   onClick={() => setIsEditing(true)}
-                  className="shrink-0 rounded-md border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-400 transition hover:border-violet-300 hover:text-violet-600 dark:border-white/10 dark:hover:text-violet-300"
+                  className="shrink-0 rounded-lg border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-primary"
                 >
                   Edit
                 </button>
               </div>
             )}
-            <p className="mt-1 text-sm capitalize text-slate-500 dark:text-slate-400">{metaLine}</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">{metaBits.join(' · ')}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold ${
-                meeting.status === 'completed' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300'
-                : meeting.status === 'processing' ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300'
-                : meeting.status === 'recording' ? 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300'
-                : meeting.status === 'failed' ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300'
-                : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300'
+              <span className={`inline-flex items-center rounded-md px-2.5 py-0.5 font-semibold ${
+                meeting.status === 'completed' ? 'bg-green-100 text-green-700'
+                : meeting.status === 'processing' ? 'bg-amber-100 text-amber-700'
+                : meeting.status === 'recording' ? 'bg-purple-100 text-purple-700'
+                : meeting.status === 'failed' ? 'bg-red-100 text-red-700'
+                : meeting.status === 'archived' ? 'bg-gray-100 text-gray-700'
+                : 'bg-blue-100 text-blue-700'
               }`}>{meeting.status}</span>
-              {meeting.detected_languages && meeting.detected_languages.length > 0 && (
-                <span className="font-medium uppercase text-slate-500 dark:text-slate-400">{meeting.detected_languages.map((l) => l.toUpperCase()).join(', ')}</span>
-              )}
-              {meeting.output_language && meeting.output_language !== 'en' && (
-                <span className="font-medium uppercase text-violet-600 dark:text-violet-300">Notes: {meeting.output_language}</span>
-              )}
+              {meeting.detected_languages?.length ? (
+                <span className="font-medium uppercase text-muted-foreground">Audio: {meeting.detected_languages.map((l) => l.toUpperCase()).join(', ')}</span>
+              ) : null}
+              {meeting.output_language && meeting.output_language !== 'en' ? (
+                <span className="font-medium uppercase text-primary">Notes: {meeting.output_language.toUpperCase()}</span>
+              ) : null}
+              {copyNote ? <span className="font-medium text-success">{copyNote}</span> : null}
             </div>
           </div>
 
-          {/* Actions */}
           <div className="flex shrink-0 items-center gap-2">
             <div className="relative">
               <button
                 onClick={() => setShowMoreMenu((v) => !v)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5"
-                title="More actions"
                 aria-label="More actions"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-surface-soft hover:text-foreground"
               >
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+                <Icon.More className="h-[18px] w-[18px]" />
               </button>
-              {showMoreMenu && (
-                <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg dark:border-white/10 dark:bg-slate-900">
-                  <button onClick={handleCopyNotes} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">{copyNotification ? 'Copied' : 'Copy notes'}</button>
-                  {meeting.status === 'completed' && (
-                    <button onClick={() => { setShowMoreMenu(false); router.push(`/dashboard/meetings/${meeting.id}/record`); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Record again</button>
-                  )}
-                  {(meeting.status === 'draft' || meeting.status === 'failed') && (
-                    <>
-                      <button onClick={() => { setShowMoreMenu(false); router.push(`/dashboard/meetings/${meeting.id}/record`); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Start recording</button>
-                      <button onClick={() => fileInputRef.current?.click()} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Upload audio</button>
-                    </>
-                  )}
-                  {meeting.status === 'processing' && (
-                    <button onClick={() => { setShowMoreMenu(false); router.push(`/dashboard/meetings/${meeting.id}/processing`); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">View processing</button>
-                  )}
-                  <button onClick={handleReprocess} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Reprocess</button>
-                  <button onClick={handleDelete} className="block w-full px-4 py-2 text-left font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10">Delete meeting</button>
+              {showMoreMenu ? (
+                <div className="absolute right-0 z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-border bg-card py-1 text-sm shadow-panel">
+                  <button onClick={copyNotes} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">{copyNote ? 'Copied' : 'Copy notes as Markdown'}</button>
+                  <button onClick={() => { setShowMoreMenu(false); router.push(`/dashboard/meetings/${meeting.id}/record`); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">
+                    {meeting.status === 'completed' ? 'Record again' : 'Start recording'}
+                  </button>
+                  <button onClick={reprocess} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Reprocess recording</button>
+                  <button onClick={archiveMeeting} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Move to archive</button>
+                  <button onClick={removeMeeting} className="block w-full px-4 py-2 text-left font-semibold text-destructive hover:bg-surface-soft">Delete permanently</button>
                 </div>
-              )}
+              ) : null}
             </div>
 
             <div className="relative">
               <button
                 onClick={() => setShowExportMenu((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-white/5"
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-sm font-semibold text-foreground transition hover:bg-surface-soft"
               >
-                <Icon.Upload className="h-4 w-4 text-slate-400" /> Export
+                <Icon.Download className="h-4 w-4" /> Export
               </button>
-              {showExportMenu && (
-                <div className="absolute right-0 z-20 mt-1 w-56 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg dark:border-white/10 dark:bg-slate-900">
-                  <button onClick={() => handleDownloadFile('md')} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Download Markdown (.md)</button>
-                  <button onClick={() => handleDownloadFile('txt')} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Download Text (.txt)</button>
-                  <button onClick={() => { setShowExportMenu(false); window.open(exportsApi.downloadPDF(params.id), '_blank'); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Download PDF</button>
-                  <button onClick={() => { setShowExportMenu(false); window.open(exportsApi.downloadDOCX(params.id), '_blank'); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Download DOCX</button>
-                  <button onClick={handlePrint} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Printable document (HTML)</button>
+              {showExportMenu ? (
+                <div className="absolute right-0 z-30 mt-1.5 w-60 overflow-hidden rounded-xl border border-border bg-card py-1 text-sm shadow-panel">
+                  <button onClick={() => { setShowExportMenu(false); window.open(exportsApi.downloadPDF(params.id), '_blank'); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download PDF</button>
+                  <button onClick={() => { setShowExportMenu(false); window.open(exportsApi.downloadDOCX(params.id), '_blank'); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download DOCX</button>
+                  <button onClick={() => { setShowExportMenu(false); download(`${slug}.md`, notesText(), 'text/markdown;charset=utf-8'); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download Markdown</button>
+                  <button onClick={() => { setShowExportMenu(false); download(`${slug}-transcript.txt`, segments.map((s) => `[${clock(s.start_time)}] ${speakerName(s)}: ${s.text}`).join('\n')); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download transcript</button>
                 </div>
-              )}
+              ) : null}
             </div>
 
             <div className="relative">
               <button
                 onClick={() => setShowShareMenu((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-glow transition hover:bg-primary/90"
               >
-                <Icon.Link className="h-4 w-4" /> Share
+                <Icon.Share className="h-4 w-4" /> Share
               </button>
-              {showShareMenu && (
-                <div className="absolute right-0 z-20 mt-1 w-56 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg dark:border-white/10 dark:bg-slate-900">
-                  <button onClick={() => { setShowShareMenu(false); setShowEmailModal(true); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Share by email</button>
+              {showShareMenu ? (
+                <div className="absolute right-0 z-30 mt-1.5 w-60 overflow-hidden rounded-xl border border-border bg-card py-1 text-sm shadow-panel">
+                  <button onClick={() => { setShowShareMenu(false); setShowEmailModal(true); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Share by email</button>
                   <button
                     onClick={() => { setShowShareMenu(false); if (!slackStatus?.connected) router.push('/dashboard/integrations'); else setShowSlackModal(true); }}
-                    className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5"
+                    className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft"
                   >
-                    Share to Slack {!slackStatus?.connected && <span className="text-xs text-slate-400">(connect first)</span>}
+                    Share to Slack {!slackStatus?.connected ? <span className="text-xs text-muted-foreground">(connect first)</span> : null}
                   </button>
                   {googleStatus?.canUseDrive ? (
-                    <button onClick={() => handleSaveToDrive('doc')} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Save to Google Drive</button>
+                    <button onClick={saveToDrive} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Save to Google Drive</button>
                   ) : (
-                    <div className="px-4 py-2 text-xs text-slate-400">Google Drive not connected</div>
-                  )}
-                  {googleStatus?.canUseGmail ? (
-                    <button onClick={() => { setShowShareMenu(false); setShowEmailModal(true); }} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">Send via Gmail</button>
-                  ) : (
-                    <div className="px-4 py-2 text-xs text-slate-400">Gmail not connected</div>
+                    <p className="px-4 py-2 text-xs text-muted-foreground">Google Drive not connected</p>
                   )}
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
 
-        {/* Body: tabs + right rail */}
-        <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
-          <div className="space-y-6 xl:col-span-2">
-            {/* Audio player (real) */}
-            {meeting.audio_url && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-slate-900">
+        <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <section className="overflow-hidden rounded-2xl bg-ink text-white shadow-panel">
+            <div className="flex items-center justify-between px-5 pt-4 text-xs text-white/70">
+              <span className="inline-flex items-center gap-2"><Icon.Video className="h-4 w-4" /> {prettyType(meeting.meeting_type)} · {meeting.title}</span>
+              <span className="font-medium">{segments.length ? `${clock(totalDuration)} · ${segments.length} passages` : 'No recording yet'}</span>
+            </div>
+            <div className="px-5 py-6">
+              <div className="rounded-xl bg-white/95 p-5 text-foreground">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-primary">{prettyType(meeting.meeting_type)} · {new Date(startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>
+                {headline ? (
+                  <h2 className="mt-2 text-[22px] font-bold leading-snug tracking-tight">{headline}</h2>
+                ) : (
+                  <h2 className="mt-2 text-[22px] font-bold leading-snug tracking-tight">{meeting.title}</h2>
+                )}
+                {keyPoints.length ? (
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                    {keyPoints.slice(0, 3).map((p, i) => <span key={i}>{firstSentence(p) || p}</span>)}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            {meeting.audio_url ? (
+              <div className="flex items-center gap-4 border-t border-white/10 px-5 py-3.5">
                 <audio
                   ref={audioRef}
                   src={meeting.audio_url}
                   onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime || 0)}
-                  onLoadedMetadata={() => setAudioDuration(audioRef.current?.duration || 0)}
+                  onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
                   onEnded={() => setIsPlaying(false)}
                 />
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-semibold text-slate-900 dark:text-white">Recording playback</span>
-                  <span>{formatSeconds(currentTime)} / {formatSeconds(audioDuration || meeting.duration_seconds)}</span>
-                </div>
-                <div className="mt-2 flex items-center gap-3">
-                  <button onClick={togglePlayPause} className="flex h-8 w-8 items-center justify-center rounded-full bg-violet-600 text-white transition hover:bg-violet-700">
-                    {isPlaying ? (
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
-                    ) : (
-                      <Icon.Play className="h-4 w-4" />
-                    )}
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={audioDuration || meeting.duration_seconds || 100}
-                    value={currentTime}
-                    onChange={(e) => handleSeek(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-violet-600 dark:bg-white/10"
-                  />
-                  <div className="flex items-center gap-1">
-                    {[1, 1.25, 1.5, 2].map((speed) => (
-                      <button
-                        key={speed}
-                        onClick={() => handleSpeedChange(speed)}
-                        className={`rounded px-1.5 py-0.5 font-mono text-xs ${playbackRate === speed ? 'bg-violet-100 font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-200' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5'}`}
-                      >
-                        {speed}x
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Upload panel for draft / failed */}
-            {(meeting.status === 'draft' || meeting.status === 'failed') && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Upload audio file</h2>
-                <input ref={fileInputRef} type="file" accept="audio/*,.webm" style={{ display: 'none' }} onChange={handleFileInput} />
-                {uploading ? (
-                  <div className="mt-4 space-y-3">
-                    <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400"><span>Uploading audio...</span><span>{uploadProgress}%</span></div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10"><div className="h-2 rounded-full bg-violet-500 transition-all duration-300" style={{ width: `${uploadProgress}%` }} /></div>
-                    <p className="text-xs text-slate-400">Do not close this page while uploading.</p>
-                  </div>
-                ) : (
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={handleFileDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`mt-4 cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${dragOver ? 'border-violet-400 bg-violet-50/50 dark:bg-violet-500/10' : 'border-slate-200 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20'}`}
-                  >
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Drag and drop audio here</p>
-                    <p className="mt-1 text-xs text-slate-400">or click to browse — MP3, WAV, M4A, WebM, OGG up to 200 MB</p>
-                  </div>
-                )}
-                {uploadError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{uploadError}</p>}
-              </section>
-            )}
-
-            {/* Tabs */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-              <div className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-white/10">
-                {tabs.map((t) => (
-                  <button
-                    key={t.key}
-                    onClick={() => setActiveTab(t.key)}
-                    className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-                      activeTab === t.key ? 'border-violet-600 text-violet-700 dark:border-violet-400 dark:text-violet-300' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {t.label}
-                    {t.count !== undefined && <span className="ml-1.5 text-xs font-medium opacity-60">{t.count}</span>}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-5">
-                {activeTab === 'notes' && (
-                  <div className="space-y-5">
-                    {/* Translation bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
-                      <div className="text-xs text-slate-600 dark:text-slate-300"><span className="font-semibold text-slate-900 dark:text-white">Translate notes</span> into another language.</div>
-                      <div className="flex items-center gap-2">
-                        <select value={selectedLang} onChange={(e) => setSelectedLang(e.target.value)} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-white/15 dark:bg-slate-900 dark:text-slate-200">
-                          {TRANSLATION_LANGUAGES.map((l) => (<option key={l.code} value={l.code}>{l.label}</option>))}
-                        </select>
-                        <button onClick={handleTranslate} disabled={translating} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{translating ? 'Translating...' : 'Translate'}</button>
-                      </div>
-                    </div>
-
-                    {translatedData && (
-                      <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-500/20 dark:bg-amber-500/10">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">Translated notes ({translatedData.targetLanguage?.toUpperCase()})</h4>
-                          <button onClick={() => setTranslatedData(null)} className="text-xs font-medium text-amber-700 hover:text-amber-900 dark:text-amber-300">Hide</button>
-                        </div>
-                        {translatedData.translatedExecutiveSummary && <p className="border-b border-amber-200 pb-2 text-sm font-medium italic text-amber-950 dark:border-amber-500/20 dark:text-amber-100">{translatedData.translatedExecutiveSummary}</p>}
-                        <p className="whitespace-pre-line text-sm text-amber-950 dark:text-amber-100">{translatedData.translatedSummary}</p>
-                      </div>
-                    )}
-
-                    {summary?.executive_summary && (
-                      <div className="rounded-xl border border-violet-200 bg-violet-50 p-5 dark:border-violet-500/20 dark:bg-violet-500/10">
-                        <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-violet-900 dark:text-violet-200">Executive takeaway</h3>
-                        <p className="text-sm font-medium leading-relaxed text-violet-950 dark:text-violet-100">{summary.executive_summary}</p>
-                      </div>
-                    )}
-
-                    {(summary as any)?.sentiment && (
-                      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-slate-900">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Overall sentiment:</span>
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                          (summary as any).sentiment === 'positive' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300'
-                          : (summary as any).sentiment === 'negative' ? 'bg-red-100 text-red-800 dark:bg-red-500/10 dark:text-red-300'
-                          : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300'
-                        }`}>{(summary as any).sentiment}</span>
-                      </div>
-                    )}
-
-                    {(summary as any)?.key_points && (summary as any).key_points.length > 0 && (
-                      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Key points</h4>
-                        <ul className="list-inside list-disc space-y-1.5 text-sm text-slate-700 dark:text-slate-200">
-                          {(summary as any).key_points.map((point: string, idx: number) => (<li key={idx} className="leading-relaxed">{point}</li>))}
-                        </ul>
-                      </div>
-                    )}
-
-                    <div className="space-y-3">
-                      <h3 className="text-base font-semibold text-slate-900 dark:text-white">Comprehensive summary</h3>
-                      {summary?.summary ? (
-                        <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-slate-200">{summary.summary}</p>
-                      ) : (
-                        <p className="py-4 text-sm text-slate-500 dark:text-slate-400">
-                          {meeting.status === 'processing' ? 'Notes are being generated by the processing worker...' : 'No summary generated yet. Upload or record audio to analyze this meeting.'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeTab === 'transcript' && (
-                  <div className="space-y-4">
-                    {segments.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No transcript segments available.</p>
-                    ) : (
-                      segments.map((seg) => (
-                        <div key={seg.id || seg.segment_index} onClick={() => handleSeek(seg.start_time)} className="cursor-pointer rounded-lg p-2 transition hover:bg-violet-50/50 dark:hover:bg-violet-500/10">
-                          <div className="mb-1 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                            <span className="font-semibold text-violet-700 dark:text-violet-300">{seg.speaker_name || seg.speaker_label || 'Speaker'}</span>
-                            <span className="font-mono text-violet-600 dark:text-violet-300">{formatSeconds(seg.start_time)} – {formatSeconds(seg.end_time)}</span>
-                          </div>
-                          <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-100">{seg.text}</p>
-                          {seg.translated_text && <p className="mt-2 text-sm italic leading-relaxed text-slate-600 dark:text-slate-300">{seg.translated_text}</p>}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {activeTab === 'actions' && (
-                  <div className="space-y-3">
-                    {actionItems.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No action items detected for this meeting.</p>
-                    ) : (
-                      actionItems.map((item) => (
-                        <div key={item.id} className="flex items-start gap-3 rounded-xl border border-slate-200 p-4 transition hover:border-slate-300 dark:border-white/10">
-                          <input type="checkbox" checked={item.status === 'completed'} onChange={() => handleToggleActionStatus(item)} className="mt-1 h-4 w-4 cursor-pointer rounded border-slate-300 text-violet-600 focus:ring-violet-500" />
-                          <div className="flex-1">
-                            <p className={`text-sm font-medium ${item.status === 'completed' ? 'text-slate-400 line-through' : 'text-slate-900 dark:text-white'}`}>{item.task}</p>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                              {item.assignee && <span>Assignee: <strong className="font-medium text-slate-700 dark:text-slate-200">{item.assignee}</strong></span>}
-                              {item.due_date && <span>Due: <strong className="font-medium text-slate-700 dark:text-slate-200">{new Date(item.due_date).toLocaleDateString()}</strong></span>}
-                            </div>
-                          </div>
-                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${
-                            item.priority === 'high' ? 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300'
-                            : item.priority === 'medium' ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
-                            : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300'
-                          }`}>{item.priority}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {activeTab === 'decisions' && (
-                  <div className="space-y-3">
-                    {decisions.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No decisions recorded for this meeting.</p>
-                    ) : (
-                      decisions.map((d) => (
-                        <div key={d.id} className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
-                          <p className="text-sm font-semibold text-slate-900 dark:text-white">{d.decision}</p>
-                          {d.source_timestamp !== undefined && d.source_timestamp !== null && (
-                            <button onClick={() => handleSeek(d.source_timestamp!)} className="font-mono text-xs text-violet-600 hover:underline dark:text-violet-300">Jump to {formatSeconds(d.source_timestamp)}</button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {activeTab === 'risks' && (
-                  <div className="space-y-3">
-                    {risks.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No risks flagged for this meeting.</p>
-                    ) : (
-                      risks.map((r, i) => (
-                        <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-100">
-                          {typeof r === 'string' ? r : (r.risk || r.text || JSON.stringify(r))}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {activeTab === 'followups' && (
-                  <div className="space-y-3">
-                    {followUps.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No follow-ups recorded for this meeting.</p>
-                    ) : (
-                      followUps.map((f, i) => (
-                        <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-100">
-                          {typeof f === 'string' ? f : (f.followup || f.text || JSON.stringify(f))}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            </section>
-          </div>
-
-          {/* Right rail */}
-          <aside className="space-y-6">
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">Details</h2>
-              <dl className="mt-4 space-y-3 text-sm">
-                <div className="flex items-center justify-between"><dt className="text-slate-500 dark:text-slate-400">Date</dt><dd className="font-medium text-slate-900 dark:text-white">{formatDate(meeting.created_at)}</dd></div>
-                <div className="flex items-center justify-between"><dt className="text-slate-500 dark:text-slate-400">Duration</dt><dd className="font-medium text-slate-900 dark:text-white">{formatSeconds(meeting.duration_seconds)}</dd></div>
-                <div className="flex items-center justify-between"><dt className="text-slate-500 dark:text-slate-400">Type</dt><dd className="font-medium capitalize text-slate-900 dark:text-white">{(meeting.meeting_type || 'General').replace('_', ' ')}</dd></div>
-                <div className="flex items-center justify-between"><dt className="text-slate-500 dark:text-slate-400">Notes language</dt><dd className="font-medium uppercase text-slate-900 dark:text-white">{meeting.output_language || 'en'}</dd></div>
-              </dl>
-              <div className="mt-4 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">
-                <Icon.Check className="mt-0.5 h-4 w-4 shrink-0 text-violet-500" />
-                <span>Only you have access. No recap has been sent. Use Share to invite others.</span>
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">Next steps</h2>
-                <span className="text-xs font-medium text-slate-400">{pendingActions.length} open</span>
-              </div>
-              <div className="mt-4 space-y-3">
-                {pendingActions.length === 0 ? (
-                  <p className="text-sm text-slate-400">No open action items.</p>
-                ) : (
-                  pendingActions.slice(0, 5).map((item) => (
-                    <div key={item.id} className="flex items-start gap-3">
-                      <span className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-300 dark:border-white/20" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-white">{item.task}</p>
-                        <p className="text-xs text-slate-400">{[item.assignee, item.due_date ? `Due ${new Date(item.due_date).toLocaleDateString()}` : null].filter(Boolean).join(' · ') || 'Unassigned'}</p>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-              {pendingActions.length > 0 && (
-                <button onClick={() => setActiveTab('actions')} className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-300">
-                  View all actions <Icon.Arrow className="h-4 w-4" />
+                <button onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20">
+                  {isPlaying ? (
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+                  ) : (
+                    <Icon.PlaySolid className="h-4 w-4" />
+                  )}
                 </button>
+                <span className="font-mono text-xs text-white/80">{clock(currentTime)} / {clock(totalDuration)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={totalDuration || 100}
+                  value={currentTime}
+                  onChange={(e) => seek(Number(e.target.value))}
+                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/20 accent-white"
+                />
+                <div className="flex items-center gap-1">
+                  {[1, 1.25, 1.5, 2].map((value) => (
+                    <button
+                      key={value}
+                      onClick={() => changeRate(value)}
+                      className={`rounded px-1.5 py-0.5 font-mono text-xs ${rate === value ? 'bg-white/20 font-bold text-white' : 'text-white/60 hover:text-white'}`}
+                    >
+                      {value}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between border-t border-white/10 px-5 py-3.5 text-xs text-white/70">
+                <span>No audio attached to this meeting yet.</span>
+                <button onClick={() => router.push(`/dashboard/meetings/${meeting.id}/record`)} className="font-semibold text-white hover:underline">Record or upload</button>
+              </div>
+            )}
+          </section>
+
+          <aside className="space-y-5">
+            <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-bold text-foreground">Participants · {people.length}</h2>
+                <span className="rounded-md bg-surface-soft px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">Private recording</span>
+              </div>
+              {people.length ? (
+                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-3">
+                  {people.map((p) => (
+                    <button
+                      key={p.key}
+                      onClick={() => {
+                        if (p.speakerId) {
+                          setRenameId(p.speakerId);
+                          setRenameValue(p.name);
+                        }
+                        setActiveTab('transcript');
+                        if (p.passages) setSpeakerFilter(p.key);
+                      }}
+                      className="w-[68px] text-center"
+                    >
+                      <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{initials(p.name)}</span>
+                      <span className="mt-1.5 block truncate text-[11px] font-medium text-muted-foreground">{p.name}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-muted-foreground">No speakers detected yet. Names appear here once the recording is transcribed.</p>
               )}
+              <div className="mt-4 flex items-start gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                <Icon.Lock className="mt-px h-4 w-4 shrink-0 text-primary" />
+                <span className="flex-1">Only you have access · {participants.length ? `${participants.length} people added` : 'No recap sent'}</span>
+                <button onClick={() => setShowEmailModal(true)} className="font-semibold text-primary hover:underline">Manage</button>
+              </div>
             </section>
           </aside>
         </div>
 
-        <p className="mt-6 text-xs text-slate-400">AI-generated notes — verify names, decisions and suggested owners against the recording.</p>
-      </div>
+        <div className="mt-5 rounded-2xl border border-border bg-card p-2 shadow-card">
+          <div className="flex gap-1 overflow-x-auto">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setActiveTab(t.key)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                  activeTab === t.key ? 'bg-nav-active text-primary' : 'text-muted-foreground hover:bg-surface-soft hover:text-foreground'
+                }`}
+              >
+                {t.label}
+                <span className={`text-xs ${activeTab === t.key ? 'text-primary/70' : 'text-muted-foreground/70'}`}>{t.count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
-      {/* Slack modal */}
-      {showSlackModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-white/10">
-              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">Share notes to Slack</h2>
-              <button onClick={() => { setShowSlackModal(false); setSlackError(''); }} className="text-sm font-medium text-slate-400 hover:text-slate-600">Close</button>
-            </div>
-            {slackSuccess ? (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center text-sm font-semibold text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">Notes shared to Slack successfully!</div>
-            ) : (
-              <div className="space-y-4">
-                {slackError && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{slackError}</div>}
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Select Slack channel</label>
-                  <select value={selectedSlackChannel} onChange={(e) => setSelectedSlackChannel(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 dark:border-white/15 dark:bg-slate-900 dark:text-white">
-                    <option value="">Default configured channel</option>
-                    {slackChannels.map((c) => (<option key={c.id} value={c.id}>#{c.name} {c.isPrivate ? '(Private)' : ''}</option>))}
+        <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="space-y-5">
+            {activeTab === 'summary' ? (
+              <>
+                <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-[17px] font-bold text-foreground">Overview</h2>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-nav-active px-2.5 py-1 text-[11px] font-semibold text-primary">
+                        AI summary · {(summary as any)?.version || 1}
+                      </span>
+                      <button
+                        onClick={() => router.push(`/dashboard/notes/${meeting.id}`)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-surface-soft"
+                      >
+                        <Icon.Settings className="h-3.5 w-3.5" /> Edit notes
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-foreground/90">
+                    {summary?.summary || summary?.executive_summary || (meeting.status === 'processing'
+                      ? 'Notes are being generated by the processing worker. This page refreshes once the queue finishes.'
+                      : 'No summary yet. Record or upload audio to generate notes for this meeting.')}
+                  </p>
+                  {sentiment ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Overall sentiment: <span className={`font-semibold ${sentiment === 'positive' ? 'text-success' : sentiment === 'negative' ? 'text-destructive' : 'text-foreground'}`}>{sentiment}</span>
+                    </p>
+                  ) : null}
+                  <div className="mt-5 grid gap-3 border-t border-border pt-5 sm:grid-cols-3">
+                    {[
+                      { value: decisions.length, label: 'Decisions captured' },
+                      { value: actionItems.length, label: 'Next steps assigned' },
+                      { value: risks.length, label: 'Risks flagged' },
+                    ].map((box) => (
+                      <div key={box.label} className="rounded-xl bg-surface-soft px-4 py-3.5">
+                        <p className="text-2xl font-bold text-primary">{box.value}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{box.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {translated ? (
+                  <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-[15px] font-bold text-amber-950">Translated notes · {(translated.targetLanguage || '').toUpperCase()}</h2>
+                      <button onClick={() => setTranslated(null)} className="text-xs font-semibold text-amber-800 hover:underline">Hide</button>
+                    </div>
+                    {translated.translatedExecutiveSummary ? <p className="mt-3 text-sm font-medium italic text-amber-950">{translated.translatedExecutiveSummary}</p> : null}
+                    {translated.translatedSummary ? <p className="mt-2 whitespace-pre-line text-sm text-amber-950">{translated.translatedSummary}</p> : null}
+                  </section>
+                ) : null}
+
+                <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-[17px] font-bold text-foreground">Key topics &amp; outcomes</h2>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={selectedLang}
+                        onChange={(e) => setSelectedLang(e.target.value)}
+                        className="rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:outline-none"
+                      >
+                        {TRANSLATION_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                      </select>
+                      <button onClick={translate} disabled={translating} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-surface-soft disabled:opacity-50">
+                        {translating ? 'Translating…' : 'Translate notes'}
+                      </button>
+                    </div>
+                  </div>
+                  {keyPoints.length ? (
+                    <ul className="mt-4 divide-y divide-border">
+                      {keyPoints.map((point, i) => {
+                        const match = segments.find((seg) => point.toLowerCase().split(/\W+/).filter((w) => w.length > 4).some((w) => seg.text.toLowerCase().includes(w)));
+                        return (
+                          <li key={i} className="flex items-start gap-4 py-4">
+                            <span className="mt-1 h-10 w-1 shrink-0 rounded-full bg-primary/40" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold text-foreground">{firstSentence(point) || point}</p>
+                              {point.length > (firstSentence(point) || point).length ? (
+                                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{point}</p>
+                              ) : null}
+                            </div>
+                            {match ? (
+                              <button onClick={() => jumpTo(match.start_time)} className="shrink-0 text-right">
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                                  <Icon.PlaySolid className="h-3 w-3" /> {clock(match.start_time)} · Source
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-muted-foreground">{speakerName(match)}</span>
+                              </button>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="mt-4 text-sm text-muted-foreground">No key points extracted yet.</p>
+                  )}
+                </section>
+              </>
+            ) : null}
+
+            {activeTab === 'transcript' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-[17px] font-bold text-foreground">Transcript</h2>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-muted-foreground">{segments.length} passages · {people.filter((p) => p.passages).length} speakers</span>
+                    <button
+                      onClick={() => download(`${slug}-transcript.txt`, segments.map((s) => `[${clock(s.start_time)}] ${speakerName(s)}: ${s.text}`).join('\n'))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-surface-soft"
+                    >
+                      <Icon.Download className="h-3.5 w-3.5" /> Download .txt
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[220px] flex-1">
+                    <Icon.Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      value={query}
+                      onChange={(e) => { setQuery(e.target.value); setVisible(PAGE_PASSAGES); }}
+                      placeholder="Search in transcript"
+                      className="w-full rounded-xl border border-input bg-card py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                    />
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground">
+                    <Icon.Sparkles className="h-3.5 w-3.5 text-primary" /> {(meeting as any).source_language || meeting.output_language || 'en'}
+                  </span>
+                  <select
+                    value={speakerFilter}
+                    onChange={(e) => { setSpeakerFilter(e.target.value); setVisible(PAGE_PASSAGES); }}
+                    className="rounded-xl border border-input bg-card px-3 py-2 text-xs font-semibold text-foreground focus:outline-none"
+                  >
+                    <option value="all">All speakers</option>
+                    {people.filter((p) => p.passages).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
                   </select>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">This posts the executive summary, key points and pending action items with links into your Slack channel.</p>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button onClick={() => setShowSlackModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/15 dark:text-slate-300 dark:hover:bg-white/5">Cancel</button>
-                  <button onClick={handleSendToSlack} disabled={sendingSlack} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{sendingSlack ? 'Sending...' : 'Post to Slack'}</button>
+
+                <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    {filteredSegments.length
+                      ? `Showing ${clock(filteredSegments[0].start_time)}–${clock(filteredSegments[Math.min(visible, filteredSegments.length) - 1].end_time)} of ${clock(totalDuration)}`
+                      : 'Nothing matches this filter'}
+                  </span>
+                  <button onClick={() => setFollowPlayback((v) => !v)} className={`inline-flex items-center gap-1 font-semibold ${followPlayback ? 'text-primary' : ''}`}>
+                    {followPlayback ? <Icon.Check className="h-3.5 w-3.5" /> : null} Follow playback
+                  </button>
+                </div>
+
+                <div className="mt-2 divide-y divide-border">
+                  {shownSegments.map((seg) => {
+                    const key = seg.id || String(seg.segment_index);
+                    const tone = confidenceTone(seg.confidence);
+                    const isActive = activeSegment?.id === seg.id;
+                    return (
+                      <div
+                        key={key}
+                        ref={(node) => { rowRefs.current[key] = node; }}
+                        onClick={() => jumpTo(seg.start_time)}
+                        className={`cursor-pointer px-2 py-4 transition ${isActive ? 'bg-nav-active' : 'hover:bg-surface-soft'}`}
+                      >
+                        <div className="flex items-start gap-4">
+                          <span className="w-12 shrink-0 pt-0.5 font-mono text-xs text-primary">{clock(seg.start_time)}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-foreground">{speakerName(seg)}</span>
+                              {speakers.some((s) => s.id === seg.speaker_id || s.speaker_label === seg.speaker_label) ? (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const match = speakers.find((s) => s.id === seg.speaker_id || s.speaker_label === seg.speaker_label);
+                                    if (match) { setRenameId(match.id); setRenameValue(match.display_name || speakerName(seg)); }
+                                  }}
+                                  className="text-muted-foreground transition hover:text-primary"
+                                  aria-label="Rename speaker"
+                                >
+                                  <Icon.Settings className="h-3.5 w-3.5" />
+                                </button>
+                              ) : null}
+                              {tone ? <span className={`ml-auto shrink-0 text-[11px] font-semibold ${tone.cls}`}>{tone.label}</span> : null}
+                            </div>
+                            <p className="mt-1 text-sm leading-relaxed text-foreground/90">{seg.text}</p>
+                            {seg.translated_text ? <p className="mt-1.5 text-sm italic leading-relaxed text-muted-foreground">{seg.translated_text}</p> : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filteredSegments.length > visible ? (
+                  <div className="mt-4 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
+                    <span>Passages 1–{visible} of {filteredSegments.length}</span>
+                    <button onClick={() => setVisible((v) => v + PAGE_PASSAGES)} className="rounded-lg border border-border px-3 py-1.5 font-semibold text-foreground transition hover:bg-surface-soft">Show next passages</button>
+                  </div>
+                ) : filteredSegments.length ? (
+                  <p className="mt-4 border-t border-border pt-4 text-xs text-muted-foreground">Passages 1–{filteredSegments.length} of {filteredSegments.length}</p>
+                ) : null}
+              </section>
+            ) : null}
+
+            {activeTab === 'actions' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[17px] font-bold text-foreground">Action items</h2>
+                  <Link href="/dashboard/tasks" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                    Open board <Icon.ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+                {actionItems.length ? (
+                  <div className="mt-4 space-y-3">
+                    {actionItems.map((item) => (
+                      <div key={item.id} className="flex items-start gap-3 rounded-xl border border-border p-4 transition hover:border-primary/40">
+                        <button
+                          onClick={() => toggleAction(item)}
+                          aria-label={item.status === 'completed' ? 'Reopen' : 'Complete'}
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${item.status === 'completed' ? 'border-primary bg-primary text-primary-foreground' : 'border-input hover:border-primary'}`}
+                        >
+                          {item.status === 'completed' ? <Icon.Check className="h-3.5 w-3.5" /> : null}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p className={`text-sm font-semibold ${item.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{item.task}</p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <span>{item.assignee || 'Unassigned'}</span>
+                            {item.due_date ? <span>Due {new Date(item.due_date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span> : null}
+                            {item.source_timestamp !== undefined && item.source_timestamp !== null ? (
+                              <button onClick={() => jumpTo(item.source_timestamp)} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                                <Icon.PlaySolid className="h-3 w-3" /> {clock(item.source_timestamp)} · Source
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                        {item.priority ? (
+                          <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                            item.priority === 'high' ? 'bg-red-100 text-red-700' : item.priority === 'medium' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'
+                          }`}>{item.priority}</span>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">No action items detected for this meeting.</p>
+                )}
+              </section>
+            ) : null}
+
+            {activeTab === 'decisions' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <h2 className="text-[17px] font-bold text-foreground">Decisions</h2>
+                {decisions.length ? (
+                  <div className="mt-4 space-y-3">
+                    {decisions.map((d) => (
+                      <div key={d.id} className="rounded-xl border border-border bg-surface-soft p-4">
+                        <p className="text-sm font-semibold text-foreground">{d.decision}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                          {d.confidence ? <span className="capitalize">{d.confidence} confidence</span> : null}
+                          {d.source_timestamp !== undefined && d.source_timestamp !== null ? (
+                            <button onClick={() => jumpTo(d.source_timestamp)} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                              <Icon.PlaySolid className="h-3 w-3" /> {clock(d.source_timestamp)} · Source
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">No decisions recorded for this meeting.</p>
+                )}
+              </section>
+            ) : null}
+
+            {activeTab === 'risks' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <h2 className="text-[17px] font-bold text-foreground">Risks &amp; blockers</h2>
+                {risks.length ? (
+                  <div className="mt-4 space-y-3">
+                    {risks.map((r, i) => (
+                      <div key={i} className="flex items-start gap-3 rounded-xl border border-border p-4">
+                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700"><Icon.Shield className="h-3.5 w-3.5" /></span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-foreground">{typeof r === 'string' ? r : r.risk || r.text || r.description || JSON.stringify(r)}</p>
+                          {r?.severity ? <p className="mt-1 text-xs capitalize text-muted-foreground">{r.severity} severity</p> : null}
+                          {r?.source_timestamp !== undefined && r?.source_timestamp !== null ? (
+                            <button onClick={() => jumpTo(r.source_timestamp)} className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                              <Icon.PlaySolid className="h-3 w-3" /> {clock(r.source_timestamp)} · Source
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">No risks flagged in this meeting.</p>
+                )}
+              </section>
+            ) : null}
+
+            {activeTab === 'followups' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[17px] font-bold text-foreground">Follow-ups</h2>
+                  <button onClick={() => { setShowEmailModal(true); }} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-surface-soft">
+                    <Icon.Plus className="h-3.5 w-3.5" /> Draft recap email
+                  </button>
+                </div>
+                {followUps.length ? (
+                  <div className="mt-4 space-y-3">
+                    {followUps.map((f, i) => (
+                      <div key={i} className="rounded-xl border border-border bg-surface-soft p-4 text-sm text-foreground">
+                        {typeof f === 'string' ? f : f.followup || f.text || f.follow_up || JSON.stringify(f)}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">No follow-ups detected. Action items appear under the Actions tab.</p>
+                )}
+              </section>
+            ) : null}
+
+            {activeTab === 'files' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <h2 className="text-[17px] font-bold text-foreground">Files</h2>
+                <div className="mt-4 divide-y divide-border">
+                  <div className="flex items-center gap-4 py-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-primary"><Icon.Headphones className="h-[18px] w-[18px]" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground">{meeting.audio_url ? 'Recording' : 'No recording attached'}</p>
+                      <p className="text-xs text-muted-foreground">{meeting.audio_url ? `${clock(totalDuration)} · plays in the player above` : 'Record or upload audio to add a file'}</p>
+                    </div>
+                    {meeting.audio_url ? <a href={meeting.audio_url} download={`${slug}.webm`} className="text-xs font-semibold text-primary hover:underline">Download</a> : null}
+                  </div>
+                  <div className="flex items-center gap-4 py-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-primary"><Icon.List className="h-[18px] w-[18px]" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground">Transcript</p>
+                      <p className="text-xs text-muted-foreground">{segments.length ? `${segments.length} passages · ${people.filter((p) => p.passages).length} speakers` : 'No transcript yet'}</p>
+                    </div>
+                    {segments.length ? (
+                      <div className="flex gap-3 text-xs font-semibold text-primary">
+                        <button onClick={() => download(`${slug}-transcript.txt`, segments.map((s) => `[${clock(s.start_time)}] ${speakerName(s)}: ${s.text}`).join('\n'))} className="hover:underline">.txt</button>
+                        <button onClick={() => download(`${slug}-transcript.json`, JSON.stringify(segments, null, 2), 'application/json')} className="hover:underline">.json</button>
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-4 py-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-primary"><Icon.Template className="h-[18px] w-[18px]" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground">Meeting notes</p>
+                      <p className="text-xs text-muted-foreground">Rendered from summary, decisions and action items</p>
+                    </div>
+                    <div className="flex gap-3 text-xs font-semibold text-primary">
+                      <button onClick={() => window.open(exportsApi.downloadPDF(params.id), '_blank')} className="hover:underline">PDF</button>
+                      <button onClick={() => window.open(exportsApi.downloadDOCX(params.id), '_blank')} className="hover:underline">DOCX</button>
+                      <button onClick={() => download(`${slug}.md`, notesText(), 'text/markdown;charset=utf-8')} className="hover:underline">MD</button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4 py-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-primary"><Icon.Tag className="h-[18px] w-[18px]" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground">Tags &amp; folder</p>
+                      <p className="text-xs text-muted-foreground">Organise this meeting inside your workspace</p>
+                    </div>
+                    <Link href="/dashboard/folders" className="text-xs font-semibold text-primary hover:underline">Manage</Link>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
+
+          <aside className="space-y-5">
+            {activeTab === 'transcript' ? (
+              <>
+                <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
+                  <div className="flex items-start justify-between">
+                    <h2 className="text-[15px] font-bold text-foreground">Rename speaker</h2>
+                    <button onClick={() => setRenameId('')} aria-label="Close" className="text-sm text-muted-foreground hover:text-foreground">✕</button>
+                  </div>
+                  {renameId ? (
+                    <div className="mt-4 space-y-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{initials(renameValue || 'Speaker')}</span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">{renameValue || 'Speaker'}</p>
+                          <p className="text-xs text-muted-foreground">{people.find((p) => p.speakerId === renameId)?.passages || 0} passages in this recording</p>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-muted-foreground">Display name</label>
+                        <input
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          className="w-full rounded-xl border border-primary bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/25"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">Applies to every passage from this speaker in the transcript.</p>
+                      <div className="flex justify-end gap-2">
+                        <button onClick={() => setRenameId('')} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-surface-soft">Cancel</button>
+                        <button onClick={saveSpeaker} disabled={renaming} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+                          {renaming ? 'Saving…' : 'Save speaker name'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-xs text-muted-foreground">Select a speaker avatar or the pencil next to a name to rename them across the transcript.</p>
+                  )}
+                </section>
+
+                <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
+                  <h2 className="text-[15px] font-bold text-foreground">Language &amp; confidence</h2>
+                  <div className="mt-4 flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Transcript language</span>
+                    <span className="rounded-md bg-surface-soft px-2.5 py-1 text-xs font-semibold text-foreground">{(meeting as any).source_language || meeting.output_language || 'en'}</span>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">Auto-detected from the original audio.</p>
+                  <div className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
+                    Confidence estimates transcription accuracy. High is 90% and above.
+                  </div>
+                  {uncertainCount ? (
+                    <button onClick={() => setQuery('')} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                      Review {uncertainCount} uncertain passage{uncertainCount === 1 ? '' : 's'} <Icon.Arrow className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </section>
+
+                <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+                  <h2 className="flex items-center gap-2 text-[13px] font-bold text-amber-900"><Icon.Help className="h-4 w-4" /> Listen before correcting</h2>
+                  <p className="mt-2 text-xs leading-relaxed text-amber-900/90">Background noise and overlapping voices can affect words and speaker attribution. Use the player above to check a passage before editing notes.</p>
+                </section>
+              </>
+            ) : (
+              <>
+                <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
+                  <h2 className="text-[15px] font-bold text-foreground">Next steps · {openActions.length}</h2>
+                  <div className="mt-4 space-y-4">
+                    {openActions.length ? (
+                      openActions.slice(0, 3).map((item) => (
+                        <div key={item.id}>
+                          <p className="text-sm font-semibold leading-snug text-foreground">{item.task}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{item.assignee || 'Unassigned'}{item.due_date ? ` · ${new Date(item.due_date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}</p>
+                          {item.source_timestamp !== undefined && item.source_timestamp !== null ? (
+                            <button onClick={() => jumpTo(item.source_timestamp)} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                              <Icon.PlaySolid className="h-3 w-3" /> {clock(item.source_timestamp)} · Source
+                            </button>
+                          ) : null}
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Every action item is done.</p>
+                    )}
+                  </div>
+                </section>
+
+                {moments.length ? (
+                  <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
+                    <h2 className="text-[15px] font-bold text-foreground">Jump to a moment</h2>
+                    <div className="mt-4 space-y-3">
+                      {moments.map((m, i) => (
+                        <button key={i} onClick={() => jumpTo(m.at)} className="flex items-start gap-2 text-left">
+                          <Icon.PlaySolid className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                          <span className="text-xs font-semibold text-primary hover:underline">{clock(m.at)} · {firstSentence(m.label) || m.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                <section className="rounded-2xl bg-nav-active p-5">
+                  <h2 className="flex items-center gap-2 text-[13px] font-bold text-primary"><Icon.Lock className="h-4 w-4" /> Ready for review, not yet shared</h2>
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">No recap has been sent. Review your notes, then use Share to email them or post to Slack.</p>
+                </section>
+              </>
+            )}
+          </aside>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+          <span>AI-generated notes · Verify names, decisions and suggested owners against the recording.</span>
+          <span>{meeting.status === 'archived' ? 'Archived' : `Saved · ${prettyType(meeting.meeting_type)}`}</span>
+        </div>
+      </div>
+
+      {showSlackModal ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-panel">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h2 className="text-base font-bold text-foreground">Share notes to Slack</h2>
+              <button onClick={() => { setShowSlackModal(false); setSlackError(''); }} className="text-sm font-medium text-muted-foreground hover:text-foreground">Close</button>
+            </div>
+            {slackSuccess ? (
+              <div className="rounded-xl bg-green-100 p-4 text-center text-sm font-semibold text-green-700">Notes shared to Slack.</div>
+            ) : (
+              <div className="space-y-4">
+                {slackError ? <div className="rounded-xl bg-red-100 p-3 text-xs font-medium text-red-700">{slackError}</div> : null}
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">Select Slack channel</label>
+                  <select
+                    value={selectedSlackChannel}
+                    onChange={(e) => setSelectedSlackChannel(e.target.value)}
+                    className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                  >
+                    <option value="">Default configured channel</option>
+                    {slackChannels.map((c) => <option key={c.id} value={c.id}>#{c.name}{c.isPrivate ? ' (Private)' : ''}</option>)}
+                  </select>
+                </div>
+                <p className="text-xs text-muted-foreground">Posts the executive summary, key points and open action items into your channel.</p>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setShowSlackModal(false)} className="rounded-lg border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-surface-soft">Cancel</button>
+                  <button onClick={sendSlack} disabled={sendingSlack} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+                    {sendingSlack ? 'Sending…' : 'Post to Slack'}
+                  </button>
                 </div>
               </div>
             )}
           </div>
         </div>
-      )}
+      ) : null}
 
-      {/* Email modal */}
-      {showEmailModal && (
+      {showEmailModal ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-white/10">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">Share meeting notes</h2>
-              <button onClick={() => setShowEmailModal(false)} className="text-sm font-medium text-slate-400 hover:text-slate-600">Close</button>
+          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-border bg-card p-6 shadow-panel">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h2 className="text-base font-bold text-foreground">Share meeting notes</h2>
+              <button onClick={() => setShowEmailModal(false)} className="text-sm font-medium text-muted-foreground hover:text-foreground">Close</button>
             </div>
             {emailSuccess ? (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center text-sm text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">Meeting notes sent successfully.</div>
+              <div className="rounded-xl bg-green-100 p-4 text-center text-sm font-semibold text-green-700">Meeting notes sent.</div>
             ) : (
-              <form onSubmit={handleSendEmailShare} className="space-y-4">
+              <form onSubmit={sendEmail} className="space-y-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Recipient emails (comma separated)</label>
-                  <input type="text" required placeholder="sarah@company.com, john@company.com" value={emailRecipients} onChange={(e) => setEmailRecipients(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 dark:border-white/15 dark:bg-slate-900 dark:text-white" />
+                  <label className="mb-1 block text-xs font-semibold text-foreground">Recipient emails</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="name@company.com, name@company.com"
+                    value={emailRecipients}
+                    onChange={(e) => setEmailRecipients(e.target.value)}
+                    className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                  />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Subject line</label>
-                  <input type="text" value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-500/30 dark:border-white/15 dark:bg-slate-900 dark:text-white" />
+                  <label className="mb-1 block text-xs font-semibold text-foreground">Subject line</label>
+                  <input
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                  />
                 </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button type="button" onClick={() => setShowEmailModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/15 dark:text-slate-300 dark:hover:bg-white/5">Cancel</button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {participants.length ? (
+                    <p className="mr-auto text-xs text-muted-foreground">{participants.length} participant{participants.length === 1 ? '' : 's'} on this meeting</p>
+                  ) : null}
+                  <button type="button" onClick={() => setShowEmailModal(false)} className="rounded-lg border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-surface-soft">Cancel</button>
                   {googleStatus?.canUseGmail ? (
-                    <button type="button" onClick={handleSendViaGmail} disabled={sendingEmail} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{sendingEmail ? 'Sending...' : 'Send via Gmail'}</button>
+                    <button type="button" onClick={sendGmail} disabled={sendingEmail} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+                      {sendingEmail ? 'Sending…' : 'Send via Gmail'}
+                    </button>
                   ) : (
-                    <button type="submit" disabled={sendingEmail} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{sendingEmail ? 'Sending...' : 'Send notes'}</button>
+                    <button type="submit" disabled={sendingEmail} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+                      {sendingEmail ? 'Sending…' : 'Send notes'}
+                    </button>
                   )}
                 </div>
               </form>
             )}
           </div>
         </div>
-      )}
+      ) : null}
+
+      {error && meeting ? (
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-destructive px-4 py-2.5 text-sm font-semibold text-destructive-foreground shadow-panel">
+          <span className="flex items-center gap-3">{error}<button onClick={() => setError('')} className="opacity-80 hover:opacity-100">Dismiss</button></span>
+        </div>
+      ) : null}
     </main>
   );
 }

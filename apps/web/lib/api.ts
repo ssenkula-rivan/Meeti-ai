@@ -1,15 +1,31 @@
 import axios from 'axios';
 
+const TOKEN_KEY = 'auth_token';
+
+export function getAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return window.localStorage.getItem(TOKEN_KEY) ?? window.sessionStorage.getItem(TOKEN_KEY);
+}
+
+export function setAuthToken(token: string, remember = true): void {
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.sessionStorage.removeItem(TOKEN_KEY);
+  (remember ? window.localStorage : window.sessionStorage).setItem(TOKEN_KEY, token);
+}
+
+export function clearAuthToken(): void {
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.sessionStorage.removeItem(TOKEN_KEY);
+}
+
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000',
 });
 
 api.interceptors.request.use((config) => {
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('auth_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+  const token = getAuthToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
@@ -72,6 +88,7 @@ export interface ActionItem {
   due_date?: string;
   status: 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'overdue';
   priority: string;
+  source_timestamp?: number;
   confidence?: string;
   created_at?: string;
 }
@@ -293,11 +310,9 @@ export const billingApi = {
   getSubscription: () =>
     api.get<any>('/billing/subscription'),
 
-  // Remaining allowance, computed server-side.
   getUsageSummary: () =>
     api.get<UsageSummary>('/billing/usage-summary'),
 
-  // Upgrade entrypoint; returns 501 until payments are configured.
   startCheckout: (planId: string) =>
     api.post<any>('/billing/checkout', { planId }),
 
@@ -381,11 +396,9 @@ export const notesApi = {
   removeParticipant: (id: string, participantId: string) =>
     api.delete(`/notes/${id}/participants/${participantId}`),
 
-  // Deterministic formatting (no model).
   format: (id: string) =>
     api.post<{ source: 'template'; structured: StructuredMinutes }>(`/notes/${id}/format`),
 
-  // Markdown download URL (fetch attaches the auth token).
   exportMarkdownUrl: (id: string) => `${api.defaults.baseURL}/notes/${id}/export/markdown`,
 
   downloadMarkdown: (id: string) =>
@@ -594,7 +607,6 @@ export interface FolderItem {
   created_at: string;
 }
 
-// Lightweight meeting shape returned by GET /folders/:id/meetings.
 export interface FolderMeeting {
   id: string;
   title: string;
@@ -605,8 +617,6 @@ export interface FolderMeeting {
 
 export const foldersApi = {
   list: () => api.get<FolderItem[]>('/folders'),
-  // Server create reads { name, color, parentId } and persists parent_id, so
-  // sub-folders are created through this same call (parentId ?? undefined).
   create: (name: string, color?: string, parentId?: string | null) =>
     api.post<FolderItem>('/folders', { name, color, parentId: parentId ?? undefined }),
   update: (id: string, data: { name?: string; color?: string }) =>
@@ -633,7 +643,6 @@ export const tagsApi = {
   create: (name: string, color?: string) =>
     api.post<TagItem>('/tags', { name, color }),
   delete: (id: string) => api.delete<{ success: boolean }>('/tags/' + id),
-  // Server route is POST /tags/meetings/:meetingId with a tagId (or new name) in the body.
   addMeeting: (meetingId: string, tagId: string) =>
     api.post<{ success: boolean }>(`/tags/meetings/${meetingId}`, { tagId }),
   removeMeeting: (meetingId: string, tagId: string) =>
