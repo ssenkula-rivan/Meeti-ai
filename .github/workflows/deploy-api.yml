@@ -24,8 +24,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  config:
+    name: Check deploy configuration
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.probe.outputs.configured }}
+    steps:
+      - id: probe
+        env:
+          HOST: ${{ secrets.API_SSH_HOST }}
+          USER: ${{ secrets.API_SSH_USER }}
+          KEY: ${{ secrets.API_SSH_KEY }}
+        run: |
+          if [ -n "$HOST" ] && [ -n "$USER" ] && [ -n "$KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::API auto-deploy skipped. API_SSH_HOST, API_SSH_USER and API_SSH_KEY are not all set, so the EC2 target is unconfigured. Add the secrets to enable deploys; the pipeline stays green until then."
+          fi
+
   deploy:
     name: Build dist & deploy API
+    needs: config
+    if: needs.config.outputs.configured == 'true'
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -37,16 +58,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-
-      - name: Verify required secrets are configured
-        env:
-          HOST: ${{ secrets.API_SSH_HOST }}
-          KEY: ${{ secrets.API_SSH_KEY }}
-        run: |
-          if [ -z "$HOST" ] || [ -z "$KEY" ]; then
-            echo "::error::API_SSH_HOST / API_SSH_KEY are not set. Add them to enable API auto-deploy."
-            exit 1
-          fi
 
       - run: npm ci
 

@@ -1,6 +1,7 @@
 {
   "name": "@meeti/api",
   "version": "1.0.0",
+  "author": "Rivan Ssenkula <https://github.com/ssenkula-rivan>",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",

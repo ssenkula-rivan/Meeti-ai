@@ -29,7 +29,7 @@ const PLANS: Plan[] = [
     priceAnnual: 99.99,
     blurb: 'A focused workspace for your team.',
     features: ['500 transcription minutes / month', '10 GB workspace storage', 'AI assistant & action items'],
-    cta: { label: 'Choose Pro', href: '/register' },
+    cta: { label: 'Coming soon', href: '/pricing' },
     highlight: true,
     badge: 'Most popular',
   },
@@ -39,7 +39,7 @@ const PLANS: Plan[] = [
     priceAnnual: 299.99,
     blurb: 'More room for growing teams.',
     features: ['2,000 transcription minutes / month', '100 GB workspace storage', 'Advanced admin & team controls'],
-    cta: { label: 'Choose Business', href: '/register' },
+    cta: { label: 'Coming soon', href: '/pricing' },
   },
 ];
 
@@ -69,7 +69,7 @@ export default function PricingSection() {
         <div className="max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-widest text-violet-600 dark:text-violet-300">A little more room to grow</p>
           <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-900 dark:text-white md:text-4xl">The right fit for your conversations.</h2>
-          <p className="mt-4 text-lg text-slate-500 dark:text-slate-400">Start with Free. Choose more minutes, storage and workspace tools when you need them.</p>
+          <p className="mt-4 text-lg text-slate-500 dark:text-slate-400">Start with Free. Paid tiers are being planned and are not purchasable yet.</p>
         </div>
         <div className="flex flex-col items-start gap-2">
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-sm font-semibold dark:border-white/10 dark:bg-white/5">
@@ -86,7 +86,7 @@ export default function PricingSection() {
               Yearly
             </button>
           </div>
-          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Save with yearly billing</span>
+          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Indicative yearly pricing</span>
         </div>
       </div>
 
@@ -133,7 +133,10 @@ export default function PricingSection() {
           );
         })}
       </div>
-      <p className="mt-6 text-center text-xs text-slate-400">All amounts in USD. Taxes may apply. Paid plan prices shown for monthly billing.</p>
+      <p className="mt-6 text-center text-xs text-slate-400">
+        All amounts in USD. Free is available now; Pro and Business are planned and no payment is taken today.
+        {' '}Prices shown are {yearly ? 'the effective monthly rate on yearly billing' : 'monthly'}.
+      </p>
     </section>
   );
 }

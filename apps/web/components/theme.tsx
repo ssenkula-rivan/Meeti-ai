@@ -27,11 +27,11 @@ function applyTheme(theme: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('dark');
+  const [theme, setThemeState] = useState<Theme>('light');
 
   useEffect(() => {
     const stored = (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? null;
-    const initial: Theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
+    const initial: Theme = stored === 'light' || stored === 'dark' ? stored : 'light';
     setThemeState(initial);
     applyTheme(initial);
   }, []);

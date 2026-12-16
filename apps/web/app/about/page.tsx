@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { LogoMark } from '@/components/logo';
 
 export const metadata: Metadata = {
   title: 'About',
@@ -13,7 +14,7 @@ export default function About() {
     <div className="min-h-screen bg-white text-gray-900">
       <header className="border-b">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between">
-          <Link href="/" className="text-2xl font-bold">Meeti</Link>
+          <Link href="/" className="flex items-center gap-2 text-2xl font-bold"><LogoMark className="h-8 w-8" />Meeti</Link>
           <nav className="flex gap-4 text-sm text-gray-600">
             <Link href="/pricing" className="hover:text-gray-900">Pricing</Link>
             <Link href="/privacy" className="hover:text-gray-900">Privacy</Link>
@@ -22,8 +23,9 @@ export default function About() {
       </header>
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
         <h1 className="text-3xl font-bold mb-6">About Meeti</h1>
-        <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          DRAFT — Items marked [SET] still need to be confirmed before publishing.
+        <div className="mb-6 rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+          Meeti is in public beta and free to use. Paid plans are planned and are not
+          purchasable yet.
         </div>
         <div className="space-y-5 leading-relaxed text-gray-800">
           <p>
@@ -38,10 +40,14 @@ export default function About() {
           </p>
           <p>
             Meeti is operated by <strong>Cranictech</strong>, of Nasser Road, Printer&apos;s
-            Miracle Centre, Uganda (company registration number:{' '}
-            <mark className="bg-yellow-100 text-yellow-900 px-1 rounded">[SET: company registration number]</mark>).
-            For questions, contact{' '}
-            <mark className="bg-yellow-100 text-yellow-900 px-1 rounded">[SET: support email (not yet created/verified)]</mark>.
+            Miracle Centre, Uganda. For questions, contact{' '}
+            <a href="mailto:support@meeti.org.uk" className="text-primary underline">support@meeti.org.uk</a>.
+          </p>
+          <p>
+            The platform API, data layer and background processing are engineered by{' '}
+            <a href="https://github.com/ssenkula-rivan" className="text-primary underline" rel="noreferrer">
+              Rivan Ssenkula
+            </a>.
           </p>
           <p className="text-sm text-gray-500">
             See our <Link href="/privacy" className="underline">Privacy Policy</Link>,{' '}

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { authApi, setAuthToken} from '@/lib/api';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
+import { LogoMark } from '@/components/logo';
 
 const eyeSvg = {
   fill: 'none',
@@ -54,7 +55,7 @@ export default function RegisterPage() {
     <div className="flex min-h-screen flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="flex items-center justify-between px-6 py-5 lg:px-10">
         <Link href="/" className="flex items-center gap-2">
-          <img src="/apple-touch-icon.png" alt="Meeti" className="h-8 w-8 rounded-lg object-cover" />
+          <LogoMark className="h-8 w-8" />
           <span className="text-xl font-bold tracking-tight">Meeti</span>
         </Link>
         <div className="flex items-center gap-3">

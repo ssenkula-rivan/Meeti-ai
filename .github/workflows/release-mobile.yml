@@ -21,8 +21,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  config:
+    name: Check EAS configuration
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.probe.outputs.configured }}
+    steps:
+      - id: probe
+        env:
+          TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Mobile OTA skipped. EXPO_TOKEN is not set, so EAS publishing is unavailable. Add the secret to enable it."
+          fi
+
   ota:
     name: Publish OTA update (JS/assets)
+    needs: config
+    if: needs.config.outputs.configured == 'true'
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -34,13 +53,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Guard - require EXPO_TOKEN
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::EXPO_TOKEN is not set. Mobile OTA is disabled until EAS is configured (see issue #60)."
-            exit 1
-          fi
-
       - run: npm ci
 
       - name: Publish production OTA update
@@ -51,8 +63,8 @@ jobs:
 
   native:
     name: Build native app (APK / iOS)
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.native == 'true' }}
-    needs: ota
+    if: ${{ needs.config.outputs.configured == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.native == 'true' }}
+    needs: config
     runs-on: ubuntu-latest
     environment: production
     env:

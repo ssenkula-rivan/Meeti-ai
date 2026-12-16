@@ -1,6 +1,7 @@
 {
   "name": "@meeti/database",
   "version": "1.0.0",
+  "author": "Rivan Ssenkula <https://github.com/ssenkula-rivan>",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {

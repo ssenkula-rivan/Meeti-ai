@@ -7,6 +7,7 @@ import { authApi, oauthApi, setAuthToken } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
+import { LogoMark } from '@/components/logo';
 
 const eyeSvg = {
   fill: 'none',
@@ -58,7 +59,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen flex-col bg-card text-foreground">
       <header className="flex items-center justify-between border-b border-border px-6 py-5 lg:px-10">
         <Link href="/" className="flex items-center gap-2.5">
-          <img src="/apple-touch-icon.png" alt="Meeti" className="h-9 w-9 rounded-xl object-cover" />
+          <LogoMark className="h-9 w-9" />
           <span className="text-xl font-bold tracking-tight">Meeti</span>
         </Link>
         <div className="flex items-center gap-4">
@@ -199,7 +200,7 @@ export default function LoginPage() {
         <div className="flex gap-6">
           <Link href="/privacy" className="hover:text-foreground">Privacy policy</Link>
           <Link href="/terms" className="hover:text-foreground">Terms of service</Link>
-          <Link href="/security" className="hover:text-foreground">Help &amp; support</Link>
+          <Link href="/dashboard/support" className="hover:text-foreground">Help &amp; support</Link>
         </div>
       </footer>
     </div>

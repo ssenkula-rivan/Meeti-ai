@@ -379,7 +379,7 @@ export const slackApi = {
     }>('/slack/status'),
 
   sendMeetingNotes: (meetingId: string, channelId?: string) =>
-    api.post<{ success: boolean }>('/slack/share/' + meetingId, { channelId }),
+    api.post<{ success: boolean }>('/slack/send', { meetingId, channelId }),
 
   sendReminders: (channelId?: string) =>
     api.post<{ success: boolean; count: number }>('/slack/remind', { channelId }),

@@ -154,6 +154,22 @@ router.post('/:id/secret', async (req: AuthRequest, res, next) => {
   }
 });
 
+router.post('/:id/test', async (req: AuthRequest, res, next) => {
+  try {
+    const webhook = await db.queryOne(
+      'SELECT id, active FROM webhooks WHERE id = $1 AND user_id = $2',
+      [req.params.id, req.userId]
+    );
+    if (!webhook) throw new AppError(404, 'Webhook not found');
+    if (!webhook.active) throw new AppError(400, 'This webhook is paused. Re-enable it before testing.');
+
+    const result = await webhookService.sendTestEvent(req.userId!, req.params.id);
+    res.json({ success: result.ok, status: result.status, error: result.error });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/events', async (req: AuthRequest, res, next) => {
   try {
     res.json(WEBHOOK_EVENTS);

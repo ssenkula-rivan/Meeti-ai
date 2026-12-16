@@ -39,10 +39,15 @@ export interface WebhookRetryProcessor {
   retryFailedDeliveries(): Promise<void>;
 }
 
+export interface WebhookTestSender {
+  sendTestEvent(userId: string, webhookId: string): Promise<{ ok: boolean; status: number; error?: string }>;
+}
+
 export interface IWebhookService
   extends WebhookDispatcher,
     WebhookCryptoSigner,
-    WebhookRetryProcessor {}
+    WebhookRetryProcessor,
+    WebhookTestSender {}
 
 export class WebhookService implements IWebhookService {
   generateSecret(): string {
@@ -71,7 +76,25 @@ export class WebhookService implements IWebhookService {
     }
   }
 
-  private async deliver(webhook: any, payload: WebhookPayload, attempt = 1) {
+  async sendTestEvent(userId: string, webhookId: string) {
+    const webhook = await db.queryOne(
+      'SELECT * FROM webhooks WHERE id = $1 AND user_id = $2',
+      [webhookId, userId]
+    );
+    if (!webhook) throw new Error('Webhook not found');
+
+    const event = (webhook.events?.[0] ?? 'meeting.completed') as WebhookEvent;
+    const payload: WebhookPayload = {
+      id: crypto.randomUUID(),
+      event,
+      created_at: new Date().toISOString(),
+      data: { test: true, message: 'This is a test delivery from Meeti.', webhook_id: webhook.id },
+    };
+
+    return this.deliver(webhook, payload, 1, true);
+  }
+
+  async deliver(webhook: any, payload: WebhookPayload, attempt = 1, isTest = false): Promise<{ ok: boolean; status: number; error?: string }> {
     const body = JSON.stringify(payload);
     const signature = this.signPayload(webhook.secret, body);
 
@@ -112,12 +135,14 @@ export class WebhookService implements IWebhookService {
         `UPDATE webhooks SET last_triggered_at = NOW(), failure_count = 0 WHERE id = $1`,
         [webhook.id]
       );
+
+      return { ok: true, status: response.status };
     } catch (err: any) {
       const status = err.response?.status ?? 0;
       const responseBody = err.response?.data ? JSON.stringify(err.response.data).substring(0, 500) : err.message;
 
       if (deliveryId) {
-        const nextRetry = attempt < 5
+        const nextRetry = !isTest && attempt < 5
           ? new Date(Date.now() + Math.pow(2, attempt) * 60 * 1000)
           : null;
 
@@ -140,6 +165,8 @@ export class WebhookService implements IWebhookService {
           [webhook.id]
         );
       }
+
+      return { ok: false, status, error: err.message };
     }
   }
 

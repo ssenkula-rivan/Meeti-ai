@@ -1,9 +1,9 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme';
 
 const themeInitScript = `
-(function(){try{var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='dark';}var r=document.documentElement;r.classList.toggle('dark',t==='dark');}catch(e){document.documentElement.classList.add('dark');}})();
+(function(){try{var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='light';}var r=document.documentElement;r.classList.toggle('dark',t==='dark');}catch(e){document.documentElement.classList.remove('dark');}})();
 `;
 
 export const metadata: Metadata = {
@@ -12,23 +12,50 @@ export const metadata: Metadata = {
     default: 'Meeti - Turn meetings into actionable notes',
     template: '%s | Meeti',
   },
-  description: 'AI-powered meeting notes platform with multi-language support',
+  description:
+    'Meeti records or ingests your meetings and returns a transcript, summary, decisions and action items. Multi-language transcription with per-passage confidence.',
+  applicationName: 'Meeti',
+  authors: [{ name: 'Meeti' }],
+  publisher: 'Meeti',
+  category: 'productivity',
+  keywords: [
+    'AI meeting notes',
+    'meeting transcription',
+    'meeting summarizer',
+    'action items from meetings',
+    'recording transcript',
+    'meeting decisions',
+    'speech to text meetings',
+    'meeting assistant',
+  ],
+  alternates: { canonical: '/' },
+  formatDetection: { telephone: false, address: false, email: false },
   openGraph: {
     type: 'website',
     siteName: 'Meeti',
-    title: 'Meeti - Turn meetings into actionable notes',
-    description: 'AI-powered meeting notes: transcription, summaries, action items and decisions.',
+    locale: 'en_GB',
     url: '/',
+    title: 'Meeti - Turn meetings into actionable notes',
+    description:
+      'AI meeting notes: transcription, summaries, decisions and action items, with confidence flags you can review before sharing.',
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Meeti - turn meetings into actionable notes' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Meeti - Turn meetings into actionable notes',
-    description: 'AI-powered meeting notes: transcription, summaries, action items and decisions.',
+    description:
+      'AI meeting notes: transcription, summaries, decisions and action items, with confidence flags you can review before sharing.',
+    images: ['/opengraph-image'],
   },
-  robots: { index: true, follow: true },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
+  },
   manifest: '/manifest.json',
   icons: {
     icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/favicon-16.png', sizes: '16x16', type: 'image/png' },
       { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
     ],
@@ -36,6 +63,14 @@ export const metadata: Metadata = {
       { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
     ],
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#6d5af0',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  colorScheme: 'light dark',
 };
 
 export default function RootLayout({

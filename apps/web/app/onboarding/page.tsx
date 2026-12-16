@@ -98,7 +98,7 @@ export default function OnboardingPage() {
                     onClick={() => setUseCase(option.value)}
                     className={`w-full text-left p-4 rounded-lg border-2 transition ${
                       useCase === option.value
-                        ? 'border-blue-500 bg-blue-50'
+                        ? 'border-violet-500 bg-violet-50'
                         : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
@@ -113,7 +113,7 @@ export default function OnboardingPage() {
                   value={customUseCase}
                   onChange={(e) => setCustomUseCase(e.target.value)}
                   placeholder="Please specify..."
-                  className="w-full mt-4 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full mt-4 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-violet-500"
                 />
               )}
             </div>
@@ -121,7 +121,7 @@ export default function OnboardingPage() {
             <button
               onClick={handleUseCaseSubmit}
               disabled={!useCase || (useCase === 'other' && !customUseCase)}
-              className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
+              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
             >
               Continue
             </button>
@@ -141,7 +141,7 @@ export default function OnboardingPage() {
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-violet-500"
                     placeholder="John Doe"
                   />
                 </div>
@@ -155,7 +155,7 @@ export default function OnboardingPage() {
                     type="text"
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-violet-500"
                     placeholder="e.g., Uganda"
                   />
                 </div>
@@ -169,7 +169,7 @@ export default function OnboardingPage() {
                     type="text"
                     value={timezone}
                     onChange={(e) => setTimezone(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-violet-500"
                     placeholder="e.g., Africa/Kampala"
                   />
                 </div>
@@ -182,7 +182,7 @@ export default function OnboardingPage() {
                     id="preferredLanguage"
                     value={preferredLanguage}
                     onChange={(e) => setPreferredLanguage(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-violet-500"
                   >
                     <option value="en">English</option>
                     <option value="sw">Swahili</option>
@@ -204,7 +204,7 @@ export default function OnboardingPage() {
               <button
                 onClick={handleSubmit}
                 disabled={loading || !fullName}
-                className="flex-1 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
+                className="flex-1 bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
               >
                 {loading ? 'Setting up...' : 'Complete Setup'}
               </button>

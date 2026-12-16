@@ -90,7 +90,7 @@ export default function PermissionsPage() {
     return (
       <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white flex items-center justify-center px-4">
         <div className="text-center">
-          <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-blue-600" />
+          <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-violet-600" />
           <p className="text-sm font-medium text-gray-500">
             {authState === 'redirecting' ? 'Redirecting to sign in\u2026' : 'Checking your session\u2026'}
           </p>
@@ -117,8 +117,8 @@ export default function PermissionsPage() {
         {step === 1 && (
           <div className="bg-white border rounded-lg p-6 space-y-6">
             <div className="text-center">
-              <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <svg className="w-8 h-8 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="w-16 h-16 bg-violet-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg className="w-8 h-8 text-violet-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
                 </svg>
               </div>
@@ -144,7 +144,7 @@ export default function PermissionsPage() {
                 if (microphonePermission === 'granted') setStep(2);
                 else requestMicrophonePermission();
               }}
-              className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
+              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
             >
               {microphonePermission === 'granted' ? 'Continue' : 'Allow Microphone Access'}
             </button>
@@ -190,7 +190,7 @@ export default function PermissionsPage() {
                 if (notificationPermission === 'granted') setStep(3);
                 else requestNotificationPermission();
               }}
-              className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
+              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
             >
               {notificationPermission === 'granted' ? 'Continue' : 'Enable Notifications'}
             </button>
@@ -222,7 +222,7 @@ export default function PermissionsPage() {
               onClick={() => {
                 setStep(4);
               }}
-              className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 font-semibold"
+              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 font-semibold"
             >
               Connect Calendar
             </button>
@@ -252,7 +252,7 @@ export default function PermissionsPage() {
 
             <button
               onClick={handleComplete}
-              className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 font-semibold"
+              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 font-semibold"
             >
               Go to Dashboard
             </button>
