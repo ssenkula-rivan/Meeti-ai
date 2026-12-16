@@ -1,9 +1,5 @@
 import Link from 'next/link';
 
-/**
- * Shared shell for Meeti legal / policy pages.
- * Server component (no client JS needed).
- */
 export default function LegalLayout({
   title,
   updated,

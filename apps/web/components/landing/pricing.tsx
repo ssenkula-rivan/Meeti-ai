@@ -14,7 +14,6 @@ type Plan = {
   badge?: string;
 };
 
-// Real, server-enforced plan figures (see packages/database/seed-plans.sql).
 const PLANS: Plan[] = [
   {
     name: 'Free',

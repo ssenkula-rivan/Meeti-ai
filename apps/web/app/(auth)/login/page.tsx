@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { authApi } from '@/lib/api';
+import { authApi, oauthApi, setAuthToken } from '@/lib/api';
+import { Icon } from '@/components/dashboard';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
 
@@ -21,6 +22,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -30,7 +32,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const response = await authApi.login(email, password);
-      localStorage.setItem('auth_token', response.data.token);
+      setAuthToken(response.data.token, remember);
       router.push('/onboarding');
     } catch (err: any) {
       setError(err.response?.data?.error || 'We couldn’t sign you in. Check your details and try again.');
@@ -39,18 +41,31 @@ export default function LoginPage() {
     }
   };
 
+  const startGoogle = async () => {
+    setError('');
+    try {
+      const res = await oauthApi.getGoogleUrl('basic');
+      window.location.href = res.data.authUrl;
+    } catch {
+      setError('Google sign-in is not configured on this server yet.');
+    }
+  };
+
+  const fieldCls =
+    'block w-full rounded-xl border border-border bg-card px-3.5 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20';
+
   return (
-    <div className="flex min-h-screen flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="flex items-center justify-between px-6 py-5 lg:px-10">
-        <Link href="/" className="flex items-center gap-2">
-          <img src="/apple-touch-icon.png" alt="Meeti" className="h-8 w-8 rounded-lg object-cover" />
+    <div className="flex min-h-screen flex-col bg-card text-foreground">
+      <header className="flex items-center justify-between border-b border-border px-6 py-5 lg:px-10">
+        <Link href="/" className="flex items-center gap-2.5">
+          <img src="/apple-touch-icon.png" alt="Meeti" className="h-9 w-9 rounded-xl object-cover" />
           <span className="text-xl font-bold tracking-tight">Meeti</span>
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <ThemeToggle />
-          <span className="hidden text-sm text-slate-500 dark:text-slate-400 sm:inline">New here?</span>
-          <Link href="/register" className="text-sm font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-400">
-            Create an account
+          <span className="hidden text-sm text-muted-foreground sm:inline">New to iMeet?</span>
+          <Link href="/register" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:opacity-80">
+            Sign up <Icon.Arrow className="h-4 w-4" />
           </Link>
         </div>
       </header>
@@ -60,21 +75,37 @@ export default function LoginPage() {
           <AuthBrandPanel
             eyebrow="Your AI meeting assistant"
             headline={<>Pick up where<br />you left off.</>}
-            sub="Your meetings, notes and next steps — all together in one place."
+            sub="Your meetings, notes and next steps. All together in your workspace."
           />
         </div>
 
         <div className="flex w-full items-center justify-center px-6 py-12 lg:w-1/2 lg:px-12">
           <div className="w-full max-w-md">
-            <p className="text-xs font-semibold uppercase tracking-widest text-violet-600 dark:text-violet-300">
-              Welcome back
-            </p>
+            <p className="text-xs font-semibold uppercase tracking-widest text-primary">Welcome back</p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Good to see you again.</h1>
-            <p className="mt-2 text-slate-500 dark:text-slate-400">
-              Log in to keep your conversations moving forward.
-            </p>
+            <p className="mt-2 text-muted-foreground">Log in to keep your conversations moving forward.</p>
 
-            <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+            <button
+              type="button"
+              onClick={startGoogle}
+              className="mt-8 flex w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground transition hover:bg-surface-soft"
+            >
+              <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.2-2.1H12v4h6.5c-.1 1-.8 2.6-2.3 3.6l3.5 2.7c2.1-1.9 3.3-4.7 3.3-8.2z" />
+                <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.5-2.7c-1 .7-2.2 1.1-4.4 1.1-2.5 0-4.6-1.7-5.4-4l-3.6 2.8C4.8 21.3 8.2 24 12 24z" />
+                <path fill="#FBBC05" d="M6.6 15.5c-.4-1.2-.6-2.3-.6-3.5s.2-2.4.6-3.5L3 5.7C1.9 7.5 1.2 9.7 1.2 12s.7 4.5 1.8 6.3l3.6-2.8z" />
+                <path fill="#EA4335" d="M12 4.8c1.9 0 3.2.8 3.9 1.5l3.2-3.1C17.9 1.6 15.2.5 12 .5 8.2.5 4.8 3.2 3 5.7l3.6 2.8c.8-2.3 2.9-3.7 5.4-3.7z" />
+              </svg>
+              Google
+            </button>
+
+            <div className="my-6 flex items-center gap-4 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              or log in with
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-5">
               {error && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                   {error}
@@ -82,7 +113,7 @@ export default function LoginPage() {
               )}
 
               <div>
-                <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-foreground">
                   Email address
                 </label>
                 <input
@@ -93,13 +124,13 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/30 dark:border-slate-700 dark:bg-slate-900"
-                  placeholder="you@example.com"
+                  className={fieldCls}
+                  placeholder="you@studio.design"
                 />
               </div>
 
               <div>
-                <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                <label htmlFor="password" className="mb-1.5 block text-sm font-semibold text-foreground">
                   Password
                 </label>
                 <div className="relative">
@@ -111,13 +142,13 @@ export default function LoginPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/30 dark:border-slate-700 dark:bg-slate-900"
+                    className={`${fieldCls} pr-11`}
                     placeholder="Your password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-muted-foreground hover:text-foreground"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? (
@@ -129,33 +160,46 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                    className="h-4 w-4 rounded border-border accent-[hsl(var(--primary))]"
+                  />
+                  Remember this session
+                </label>
+                <span className="text-sm text-muted-foreground" title="Password reset needs a backend endpoint that does not exist yet.">
+                  Forgot password?
+                </span>
+              </div>
+
               <button
                 type="submit"
                 disabled={loading}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700 disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3.5 text-sm font-semibold text-primary-foreground shadow-card transition hover:opacity-90 disabled:opacity-60"
               >
-                {loading ? 'Signing in…' : 'Log in'}
-                {!loading && (
-                  <svg className="h-4 w-4" {...eyeSvg}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-                )}
+                {loading ? 'Signing in…' : <><Icon.Arrow className="h-4 w-4" /> Log in</>}
               </button>
             </form>
 
-            <p className="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-8 text-center text-sm text-muted-foreground">
               Don’t have an account?{' '}
-              <Link href="/register" className="font-semibold text-violet-600 hover:text-violet-700 dark:text-violet-400">
-                Create one
+              <Link href="/register" className="font-semibold text-primary hover:opacity-80">
+                Create an account
               </Link>
             </p>
           </div>
         </div>
       </div>
 
-      <footer className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 px-6 py-5 text-sm text-slate-400 dark:border-white/10 sm:flex-row lg:px-10">
-        <span>© 2026 Meeti</span>
+      <footer className="flex flex-col items-center justify-between gap-3 border-t border-border px-6 py-5 text-sm text-muted-foreground sm:flex-row lg:px-10">
+        <span>© 2026 iMeet</span>
         <div className="flex gap-6">
-          <Link href="/privacy" className="hover:text-slate-600 dark:hover:text-slate-200">Privacy policy</Link>
-          <Link href="/terms" className="hover:text-slate-600 dark:hover:text-slate-200">Terms of service</Link>
+          <Link href="/privacy" className="hover:text-foreground">Privacy policy</Link>
+          <Link href="/terms" className="hover:text-foreground">Terms of service</Link>
+          <Link href="/security" className="hover:text-foreground">Help &amp; support</Link>
         </div>
       </footer>
     </div>

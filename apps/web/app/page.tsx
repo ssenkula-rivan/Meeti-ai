@@ -16,7 +16,6 @@ export const metadata: Metadata = {
   },
 };
 
-/* ---------- inline icons (lucide-style, 24x24, stroke) ---------- */
 
 type IconProps = { className?: string };
 
@@ -89,7 +88,6 @@ const CircleCheckIcon = ({ className }: IconProps) => (
   <Icon className={className} path={<><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></>} />
 );
 
-/* ---------- content data ---------- */
 
 const NAV_LINKS = [
   { label: 'Product', href: '#product' },
@@ -143,14 +141,12 @@ const FAQS = [
   { q: 'Can I change my plan later?', a: 'Yes. Manage your plan, seats and billing details from Settings → Billing. Monthly and yearly billing options are available.' },
 ];
 
-/* ---------- shared button styles ---------- */
 
 const primaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700';
 const secondaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition hover:border-violet-300 hover:text-violet-700 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:text-violet-200';
 
-/* ---------- decorative mocks (illustrative only, no invented metrics) ---------- */
 
 function HeroPreviewMock() {
   return (
@@ -243,12 +239,10 @@ function RecapMock() {
   );
 }
 
-/* ---------- page ---------- */
 
 export default function Home() {
   return (
     <div className="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      {/* Navigation */}
       <nav className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/80 backdrop-blur dark:border-white/10 dark:bg-slate-950/80">
         <div className="mx-auto flex h-24 max-w-7xl items-center justify-between px-6 lg:px-8">
           <div className="flex items-center gap-2">
@@ -275,7 +269,6 @@ export default function Home() {
       </nav>
 
       <main>
-        {/* Hero */}
         <section id="product" className="mx-auto max-w-7xl px-6 pb-20 pt-16 text-center lg:px-8 lg:pt-20">
           <div className="mx-auto flex max-w-3xl flex-col items-center">
             <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-3.5 py-1.5 text-xs font-semibold text-violet-700 ring-1 ring-violet-100 dark:bg-violet-500/10 dark:text-violet-200 dark:ring-violet-400/20">
@@ -320,7 +313,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* How it works */}
         <section id="how-it-works" className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-widest text-violet-600 dark:text-violet-300">A lighter workflow</p>
@@ -343,7 +335,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Core features */}
         <section className="border-y border-slate-100 bg-slate-50/70 dark:border-white/5 dark:bg-white/5">
           <div className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
             <div className="max-w-2xl">
@@ -366,7 +357,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Meeting recap showcase */}
         <section className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
           <div className="grid items-center gap-14 lg:grid-cols-2">
             <div>
@@ -394,7 +384,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Use cases */}
         <section id="use-cases" className="border-y border-slate-100 bg-slate-50/70 dark:border-white/5 dark:bg-white/5">
           <div className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
             <div className="max-w-2xl">
@@ -417,7 +406,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Integrations */}
         <section id="integrations" className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
           <div className="flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
@@ -444,7 +432,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Privacy and control */}
         <section className="bg-violet-700 dark:bg-violet-950">
           <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-20 lg:grid-cols-2 lg:px-8">
             <div className="text-white">
@@ -472,10 +459,8 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Pricing */}
         <PricingSection />
 
-        {/* FAQ */}
         <section className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
           <div className="grid gap-12 lg:grid-cols-[minmax(0,380px)_1fr]">
             <div>
@@ -501,7 +486,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Start CTA */}
         <section className="mx-auto max-w-7xl px-6 pb-24 lg:px-8">
           <div className="rounded-[2rem] bg-gradient-to-br from-violet-600 to-violet-800 px-6 py-16 text-center text-white shadow-xl sm:px-12">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15">
@@ -522,7 +506,6 @@ export default function Home() {
         </section>
       </main>
 
-      {/* Footer */}
       <footer className="border-t border-slate-200 dark:border-white/10">
         <div className="mx-auto max-w-7xl px-6 py-14 lg:px-8">
           <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">

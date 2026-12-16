@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { authApi } from '@/lib/api';
+import { authApi, setAuthToken} from '@/lib/api';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
 
@@ -42,7 +42,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       const response = await authApi.register(email, password, fullName);
-      localStorage.setItem('auth_token', response.data.token);
+      setAuthToken(response.data.token);
       router.push('/onboarding');
     } catch (err: any) {
       setError(err.response?.data?.error || 'We couldn’t create your account. Please try again.');

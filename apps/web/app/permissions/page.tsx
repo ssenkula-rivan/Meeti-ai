@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { getAuthToken } from '@/lib/api';
 
 export default function PermissionsPage() {
   const router = useRouter();
@@ -9,20 +10,16 @@ export default function PermissionsPage() {
   const [microphonePermission, setMicrophonePermission] = useState<PermissionState>('prompt');
   const [notificationPermission, setNotificationPermission] = useState<PermissionState>('prompt');
   const [micError, setMicError] = useState<string | null>(null);
-  // 'checking' -> verifying the session; 'redirecting' -> no session, heading to
-  // sign-in; 'ready' -> signed in, show the flow. This prevents the blank
-  // "no response" flash a direct visit used to show while the redirect ran.
   const [authState, setAuthState] = useState<'checking' | 'redirecting' | 'ready'>('checking');
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (!token) {
       setAuthState('redirecting');
       const t = setTimeout(() => router.push('/login'), 400);
       return () => clearTimeout(t);
     }
 
-    // Check current permission states
     checkPermissions();
     setAuthState('ready');
   }, [router]);
@@ -47,8 +44,6 @@ export default function PermissionsPage() {
 
   const requestMicrophonePermission = async () => {
     setMicError(null);
-    // getUserMedia requires a secure context; surface a clear message instead of
-    // silently doing nothing (which previously read as "no response").
     if (!navigator.mediaDevices?.getUserMedia) {
       setMicError('This browser does not expose a microphone API. You can continue and enable it later.');
       setMicrophonePermission('denied');
@@ -56,7 +51,6 @@ export default function PermissionsPage() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      // Stop the stream immediately after getting permission
       stream.getTracks().forEach(track => track.stop());
       setMicrophonePermission('granted');
       setStep(2);
@@ -147,8 +141,6 @@ export default function PermissionsPage() {
 
             <button
               onClick={() => {
-                // Already granted on a previous visit: the request handler would
-                // never run, so advance directly instead of leaving a dead button.
                 if (microphonePermission === 'granted') setStep(2);
                 else requestMicrophonePermission();
               }}
@@ -195,7 +187,6 @@ export default function PermissionsPage() {
 
             <button
               onClick={() => {
-                // Same as the microphone step: advance when already granted.
                 if (notificationPermission === 'granted') setStep(3);
                 else requestNotificationPermission();
               }}
@@ -229,7 +220,6 @@ export default function PermissionsPage() {
 
             <button
               onClick={() => {
-                // TODO: Implement calendar integration
                 setStep(4);
               }}
               className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 font-semibold"

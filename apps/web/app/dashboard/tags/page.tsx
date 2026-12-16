@@ -2,15 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { tagsApi, type TagItem } from '@/lib/api';
+import { tagsApi, type TagItem, getAuthToken} from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
-/* Tags — rendered inside the shared dashboard shell. Wired to the live /tags
-   API for exactly what the backend supports: list (with real per-tag meeting
-   counts), create, and delete. The server exposes no tag rename and no way to
-   list the meetings carrying a given tag, so we show the honest count and manage
-   the catalog only — tag ↔ meeting assignment happens on a meeting itself. We do
-   not fake a tag detail panel or an edit control that would do nothing. */
 
 const COLORS = ['#7c3aed', '#2563eb', '#0d9488', '#db2777', '#d97706', '#64748b'];
 
@@ -31,12 +25,11 @@ export default function TagsPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!localStorage.getItem('auth_token')) {
+    if (!getAuthToken()) {
       router.push('/login');
       return;
     }
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const load = async () => {
@@ -68,7 +61,6 @@ export default function TagsPage() {
     setCreating(true);
     try {
       const res = await tagsApi.create(name.trim(), color);
-      // The server upserts on (user, name), so replace an existing match or append.
       setTags((prev) => {
         const idx = prev.findIndex((t) => t.id === res.data.id);
         if (idx >= 0) {
@@ -193,7 +185,6 @@ export default function TagsPage() {
         meeting.
       </p>
 
-      {/* Create modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900">

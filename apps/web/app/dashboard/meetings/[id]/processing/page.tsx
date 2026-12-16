@@ -77,9 +77,6 @@ export default function ProcessingPage() {
     }
   };
 
-  // Stages are derived from the single meeting status the backend reports.
-  // We never invent per-stage percentages — an indeterminate pulse is shown
-  // while a stage is running.
   const hasAudio = !!meeting?.audio_url;
   const isDone = meeting?.status === 'completed';
   const uploadStage: StageState = hasAudio || isDone ? 'done' : 'active';

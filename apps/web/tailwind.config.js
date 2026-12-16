@@ -1,4 +1,3 @@
-/** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: 'class',
   content: [
@@ -42,6 +41,9 @@ module.exports = {
           DEFAULT: 'hsl(var(--success))',
           foreground: 'hsl(var(--success-foreground))',
         },
+        'nav-active': 'hsl(var(--nav-active))',
+        'surface-soft': 'hsl(var(--surface-soft))',
+        ink: 'hsl(var(--ink))',
       },
       borderRadius: {
         lg: '0.75rem',
@@ -49,8 +51,9 @@ module.exports = {
         '2xl': '1.25rem',
       },
       boxShadow: {
-        card: '0 1px 2px 0 rgba(0,0,0,0.04), 0 1px 3px 0 rgba(0,0,0,0.06)',
-        glow: '0 8px 30px -8px rgba(124, 58, 237, 0.45)',
+        card: '0 1px 2px 0 rgba(19, 24, 45, 0.04), 0 1px 3px 0 rgba(19, 24, 45, 0.06)',
+        panel: '0 1px 2px 0 rgba(19, 24, 45, 0.03), 0 8px 24px -12px rgba(19, 24, 45, 0.10)',
+        glow: '0 8px 30px -8px rgba(90, 84, 233, 0.45)',
       },
     },
   },

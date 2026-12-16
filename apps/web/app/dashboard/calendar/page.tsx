@@ -5,9 +5,6 @@ import Link from 'next/link';
 import { meetingsApi, type Meeting } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
-/* Calendar screen from the Meeti design. Rendered as a month grid plus a day
-   agenda, driven entirely by real meetings (their start or creation date). No
-   fake data: days with no meetings are simply empty. */
 function ymd(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

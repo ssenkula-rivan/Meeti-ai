@@ -8,17 +8,9 @@ import {
   meetingsApi,
   type FolderItem,
   type FolderMeeting,
-  type Meeting,
-} from '@/lib/api';
+  type Meeting, getAuthToken} from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
-/* Folders — rendered inside the shared dashboard shell (the layout already
-   provides the sidebar and top bar). Every control here is wired to the live
-   /folders API: list (with real meeting counts), create — including sub-folders
-   through parentId —, rename, delete, and add/remove meetings inside a folder.
-   We deliberately leave out anything the backend can't back (folder sharing,
-   per-folder permissions, participant lists, drag-to-move between folders)
-   rather than show controls that would silently do nothing. */
 
 const COLORS = ['#7c3aed', '#2563eb', '#0d9488', '#db2777', '#d97706', '#64748b'];
 
@@ -73,12 +65,11 @@ export default function FoldersPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!localStorage.getItem('auth_token')) {
+    if (!getAuthToken()) {
       router.push('/login');
       return;
     }
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const load = async () => {
@@ -176,8 +167,6 @@ export default function FoldersPage() {
     if (!confirm('Delete this folder and any sub-folders? The meetings inside are not deleted — only the grouping.')) return;
     try {
       await foldersApi.delete(id);
-      // The database cascades to sub-folders and their meeting links, so resync
-      // the whole list instead of dropping only the clicked row.
       const res = await foldersApi.list();
       setFolders(res.data || []);
       if (selectedId === id) setSelectedId(null);
@@ -187,12 +176,8 @@ export default function FoldersPage() {
   };
 
   const refreshCounts = async () => {
-    try {
-      const res = await foldersApi.list();
-      setFolders(res.data || []);
-    } catch {
-      /* counts are non-critical; leave optimistic state */
-    }
+    const res = await foldersApi.list().catch(() => null);
+    if (res) setFolders(res.data || []);
   };
 
   const handleAddMeeting = async () => {
@@ -228,8 +213,6 @@ export default function FoldersPage() {
     );
   }
 
-  // Render the folder tree to any depth: childrenOf() reads parent_id, so
-  // nested folders appear indented under their parent, and so on.
   const renderTree = (parentId: string | null, depth: number) =>
     childrenOf(parentId).map((f) => {
       const active = selectedId === f.id;
@@ -308,7 +291,6 @@ export default function FoldersPage() {
         </div>
       ) : (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* Folder tree */}
           <div className="lg:col-span-1">
             <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-slate-900">
               <p className="px-2 py-2 text-sm font-bold text-slate-900 dark:text-white">All folders</p>
@@ -322,7 +304,6 @@ export default function FoldersPage() {
             </div>
           </div>
 
-          {/* Selected folder detail */}
           <div className="lg:col-span-2">
             {!selected ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 dark:border-white/10 dark:bg-slate-900 dark:text-slate-400">
@@ -449,7 +430,6 @@ export default function FoldersPage() {
         </div>
       )}
 
-      {/* Create modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900">
@@ -510,7 +490,6 @@ export default function FoldersPage() {
         </div>
       )}
 
-      {/* Add meeting modal */}
       {showAdd && selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900">

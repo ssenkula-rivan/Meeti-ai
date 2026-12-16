@@ -6,11 +6,6 @@ import Link from 'next/link';
 import { meetingsApi, notesApi, type Meeting, type ManualNote } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 
-/* Search screen — shared dashboard shell (the layout already renders the sidebar
-   and top bar, so this page only owns the <main> content). The top bar's global
-   search links here with ?q=, which we read and run automatically. Everything
-   shown comes from the live API: meetings via the search endpoint, manual notes
-   filtered client-side. No fabricated results. */
 
 function statusPill(status: string) {
   switch (status) {
@@ -84,13 +79,10 @@ function SearchContent() {
     }
   }, []);
 
-  // Run whenever the committed query changes (including the ?q= deep link).
   useEffect(() => {
     runSearch(query);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  // Keep the input in sync when the top bar navigates here with a new ?q=.
   useEffect(() => {
     const q = searchParams.get('q') || '';
     setInput(q);
@@ -101,7 +93,6 @@ function SearchContent() {
     e.preventDefault();
     const next = input.trim();
     setQuery(next);
-    // Reflect the query in the URL so the top-bar search and back/forward stay honest.
     router.replace(next ? `/dashboard/search?q=${encodeURIComponent(next)}` : '/dashboard/search', { scroll: false });
   };
 
@@ -147,7 +138,6 @@ function SearchContent() {
         </p>
       </div>
 
-      {/* Search input */}
       <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
@@ -188,7 +178,6 @@ function SearchContent() {
         )}
       </form>
 
-      {/* Meeting filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Type:</span>
@@ -227,7 +216,6 @@ function SearchContent() {
         )}
       </div>
 
-      {/* Loading */}
       {loading ? (
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-12 text-center dark:border-white/10 dark:bg-slate-900">
           <div className="mx-auto mb-3 inline-block h-8 w-8 animate-spin rounded-full border-4 border-violet-600 border-t-transparent" />
@@ -260,7 +248,6 @@ function SearchContent() {
         </div>
       ) : (
         <div className="mt-6 space-y-8">
-          {/* Meetings */}
           {filteredMeetings.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -321,7 +308,6 @@ function SearchContent() {
             </section>
           )}
 
-          {/* Manual notes */}
           {matchedNotes.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">

@@ -7,8 +7,7 @@ import {
   integrationsApi,
   oauthApi,
   slackApi,
-  zoomApi,
-} from '@/lib/api';
+  zoomApi, getAuthToken} from '@/lib/api';
 
 export default function IntegrationsPage() {
   const router = useRouter();
@@ -26,7 +25,7 @@ export default function IntegrationsPage() {
   const [importingZoomId, setImportingZoomId] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (!token) {
       router.push('/login');
       return;
@@ -228,7 +227,6 @@ export default function IntegrationsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Google Integration Card */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
@@ -301,7 +299,6 @@ export default function IntegrationsPage() {
               </div>
             </div>
 
-            {/* Slack Integration Card */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
@@ -407,7 +404,6 @@ export default function IntegrationsPage() {
               </div>
             </div>
 
-            {/* Zoom Integration Card */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
               <div className="p-6">
                 <div className="flex items-start justify-between mb-4">
