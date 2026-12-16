@@ -1,6 +1,3 @@
-import Link from 'next/link';
-
-
 const svgProps = {
   fill: 'none',
   viewBox: '0 0 24 24',
@@ -54,8 +51,8 @@ export function AuthBrandPanel({
             <VideoIcon className="h-5 w-5" />
           </span>
           <div>
-            <p className="text-sm font-semibold text-slate-900 dark:text-white">Product sync</p>
-            <p className="text-xs text-slate-400">Example meeting · 32 min</p>
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">Website redesign working session</p>
+            <p className="text-xs text-slate-400">Studio workspace · 32 min</p>
           </div>
         </div>
         <div className="mt-4 flex gap-4 border-b border-slate-100 pb-2 text-xs font-medium dark:border-white/5">
@@ -67,28 +64,35 @@ export function AuthBrandPanel({
           A clearer direction for the redesign
         </p>
         <p className="mt-1 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-          The team aligned on a simpler homepage and a focused first-time experience.
+          The team aligned on a simpler homepage, clearer navigation and a focused first-time
+          experience.
         </p>
         <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-white/5">
           <p className="text-xs font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-300">
             Next steps
           </p>
           <div className="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-            <span className="h-4 w-4 flex-none rounded border border-slate-300 dark:border-white/20" />
+            <span
+              aria-hidden="true"
+              className="h-4 w-4 flex-none rounded border border-slate-300 bg-white dark:border-white/20 dark:bg-slate-800"
+            />
             Review homepage wireframes
+          </div>
+          <div className="mt-3 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-violet-100 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-200"
+            >
+              MH
+            </span>
+            Mobile Hassan
+            <span className="ml-auto text-xs text-slate-400">Tomorrow</span>
           </div>
         </div>
       </div>
 
       <div className="mt-6 flex items-center gap-2 text-sm text-slate-400">
         <DocIcon className="h-4 w-4" /> Transcripts · AI summaries · Action items
-      </div>
-
-      <div className="mt-auto pt-10 text-xs text-slate-400">
-        Private by default.{' '}
-        <Link href="/privacy" className="underline hover:text-slate-600 dark:hover:text-slate-200">
-          How we handle your data
-        </Link>
       </div>
     </aside>
   );
