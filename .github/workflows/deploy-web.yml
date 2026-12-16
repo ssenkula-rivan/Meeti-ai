@@ -27,6 +27,7 @@ jobs:
     environment: production
     env:
       NEXT_PUBLIC_API_URL: https://api.meeti.org.uk
+      NEXT_PUBLIC_SLACK_CLIENT_ID: ${{ vars.NEXT_PUBLIC_SLACK_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
