@@ -126,7 +126,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       <div className="flex min-h-screen bg-background">
         <Sidebar userName={userName} workspace={workspace ?? undefined} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar userName={userName} role={role} search={searchSlot} />
+          <TopBar userName={userName} role={role} search={searchSlot} photoUrl={profile?.profile?.profile_photo_url || undefined} />
           {children}
         </div>
       </div>

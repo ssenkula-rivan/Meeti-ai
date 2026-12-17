@@ -252,7 +252,7 @@ function JsonLd() {
       name: 'Meeti',
       url: SITE_URL,
       email: `mailto:${SUPPORT_MAIL}`,
-      logo: { '@type': 'ImageObject', url: `${SITE_URL}/icon.svg` },
+      logo: { '@type': 'ImageObject', url: `${SITE_URL}/icon-512.png` },
       description: 'Meeti turns meetings into transcripts, summaries, decisions and action items.',
     },
     {

@@ -124,6 +124,7 @@ router.post('/google/callback', async (req, res, next) => {
 
         await userRepo.createProfile(user.id, {
           full_name: googleUser.name,
+          profile_photo_url: googleUser.picture,
           user_id: user.id,
           preferred_language: 'en',
           output_language: 'en',
@@ -139,6 +140,14 @@ router.post('/google/callback', async (req, res, next) => {
 
         await db.query('UPDATE users SET email_verified = true WHERE id = $1', [user.id]);
       }
+    }
+
+    if (googleUser.picture) {
+      await db.query(
+        `UPDATE profiles SET profile_photo_url = $2
+         WHERE user_id = $1 AND (profile_photo_url IS NULL OR profile_photo_url = '')`,
+        [user.id, googleUser.picture]
+      );
     }
 
     await userRepo.updateLastActive(user.id);
