@@ -17,6 +17,7 @@ import { integrationsRouter } from './routes/integrations';
 import { exportsRouter } from './routes/exports';
 import organizationsRouter from './routes/organizations';
 import subscriptionsRouter from './routes/subscriptions';
+import { stripeWebhookHandler } from './routes/stripe-webhook';
 import { slackRouter } from './routes/slack';
 import { webhooksRouter } from './routes/webhooks';
 import { apiKeysRouter } from './routes/api-keys';
@@ -43,6 +44,11 @@ app.use(
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     maxAge: 600,
   })
+);
+app.post(
+  '/billing/stripe/webhook',
+  express.raw({ type: 'application/json' }),
+  stripeWebhookHandler
 );
 app.use(express.json({ limit: '10mb' }));
 

@@ -44,6 +44,8 @@ export default function BillingPage() {
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [checkoutEnabled, setCheckoutEnabled] = useState(false);
+  const [returnFrom, setReturnFrom] = useState<'success' | 'cancelled' | null>(null);
   const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -51,6 +53,11 @@ export default function BillingPage() {
     if (!token) {
       router.push('/login');
       return;
+    }
+    const outcome = new URLSearchParams(window.location.search).get('checkout');
+    if (outcome === 'success' || outcome === 'cancelled') {
+      setReturnFrom(outcome);
+      window.history.replaceState({}, '', window.location.pathname);
     }
     loadData();
   }, []);
@@ -65,6 +72,7 @@ export default function BillingPage() {
       ]);
       setPlans(plansRes.data || []);
       setSubscription(subRes?.data || null);
+      setCheckoutEnabled(Boolean(subRes?.data?.checkout_enabled));
       setSummary(summaryRes?.data || null);
       setProfile(profileRes?.data ?? null);
     } catch (err) {
@@ -78,13 +86,38 @@ export default function BillingPage() {
     setBusyPlan(plan.id);
     setMessage(null);
     try {
-      await billingApi.startCheckout(plan.id);
-      setMessage({ tone: 'info', text: 'Redirecting to secure checkout…' });
+      const res = await billingApi.startCheckout(plan.id);
+      if (res.data?.url) {
+        setMessage({ tone: 'info', text: 'Redirecting to secure checkout…' });
+        window.location.href = res.data.url;
+        return;
+      }
+      setMessage({ tone: 'error', text: 'Checkout could not be started. No payment was taken.' });
     } catch (err: any) {
       const text =
         err?.response?.data?.error ||
         'Online payments are not enabled on this server yet, so paid plans cannot be activated. Your free manual notes remain fully available.';
       setMessage({ tone: 'error', text });
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
+  const handleManageBilling = async () => {
+    setBusyPlan('portal');
+    setMessage(null);
+    try {
+      const res = await billingApi.createPortalSession();
+      if (res.data?.url) {
+        window.location.href = res.data.url;
+        return;
+      }
+      setMessage({ tone: 'error', text: 'The billing portal is unavailable.' });
+    } catch (err: any) {
+      setMessage({
+        tone: 'error',
+        text: err?.response?.data?.error || 'The billing portal is unavailable.',
+      });
     } finally {
       setBusyPlan(null);
     }
@@ -122,6 +155,20 @@ export default function BillingPage() {
           title="Billing & Plans"
           subtitle="Your plan, usage this month, and what upgrades include."
         />
+
+        {returnFrom && (
+          <div
+            className={`rounded-lg border px-4 py-3 text-sm ${
+              returnFrom === 'success'
+                ? 'border-success/40 bg-success/10 text-success'
+                : 'border-border bg-muted text-foreground'
+            }`}
+          >
+            {returnFrom === 'success'
+              ? 'Payment received. Your plan updates as soon as the payment provider confirms it — reload in a moment if the plan below has not changed yet.'
+              : 'Checkout was cancelled. No payment was taken and your current plan is unchanged.'}
+          </div>
+        )}
 
         {message && (
           <div
@@ -170,7 +217,16 @@ export default function BillingPage() {
           )}
 
           {isPaid && (
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap gap-3">
+              {checkoutEnabled && (
+                <button
+                  onClick={handleManageBilling}
+                  disabled={busyPlan === 'portal'}
+                  className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted disabled:opacity-50"
+                >
+                  {busyPlan === 'portal' ? 'Opening…' : 'Manage payment method'}
+                </button>
+              )}
               <button
                 onClick={handleCancel}
                 disabled={busyPlan === 'cancel'}
@@ -235,9 +291,9 @@ export default function BillingPage() {
             })}
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            Upgrading requires a completed payment. Secure checkout is not enabled on this server
-            yet, so paid plans cannot be activated — no payment details are collected here, and
-            nothing is charged automatically.
+            {checkoutEnabled
+              ? 'Upgrading opens Stripe Checkout in a secure payment page; nothing is charged until you confirm it there. Cancel keeps access until the end of the paid period.'
+              : 'Secure checkout is not enabled on this server yet, so paid plans cannot be activated — no payment details are collected here, and nothing is charged automatically.'}
           </p>
         </div>
       </div>

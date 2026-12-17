@@ -4,6 +4,14 @@ import { config } from '../config';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { AppError } from '../middleware/error-handler';
 import { getUsageService } from '../services/usage';
+import {
+  billingReady,
+  findStoredCustomerId,
+  startCheckout,
+  startPortal,
+  stripeClient,
+  type BillingInterval,
+} from '../services/billing';
 
 const router = Router();
 const db = new Database(config.database);
@@ -30,6 +38,7 @@ router.get('/subscription', authenticate, async (req: AuthRequest, res, next) =>
       price_monthly: plan.priceMonthly,
       status: plan.source === 'subscription' ? 'active' : 'free',
       source: plan.source,
+      checkout_enabled: billingReady(config.billing),
     });
   } catch (error) {
     next(error);
@@ -75,7 +84,9 @@ router.post('/subscription', authenticate, async (req: AuthRequest, res, next) =
     if (Number(plan.price_monthly || 0) > 0) {
       throw new AppError(
         402,
-        `Upgrading to ${plan.name} requires a completed payment. Online checkout isn't enabled yet, so no paid access was granted. Your free manual notes remain fully available.`
+        billingReady(config.billing)
+          ? `Upgrading to ${plan.name} needs a completed payment. Use Checkout to open a secure payment page — no access was granted yet.`
+          : `Upgrading to ${plan.name} requires a completed payment. Online checkout isn't enabled yet, so no paid access was granted. Your free manual notes remain fully available.`
       );
     }
 
@@ -92,7 +103,7 @@ router.post('/subscription', authenticate, async (req: AuthRequest, res, next) =
 
 router.post('/subscription/cancel', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const subscription = await db.queryOne(
+    const subscription = await db.queryOne<any>(
       `SELECT * FROM subscriptions
        WHERE user_id = $1 AND status = 'active'
        ORDER BY created_at DESC LIMIT 1`,
@@ -101,11 +112,33 @@ router.post('/subscription/cancel', authenticate, async (req: AuthRequest, res, 
     if (!subscription) {
       return res.json({ message: 'No active paid subscription. You are on the Free plan.' });
     }
+
+    const stripeManaged =
+      subscription.provider === 'stripe' &&
+      subscription.provider_subscription_id &&
+      billingReady(config.billing);
+
+    if (stripeManaged) {
+      await stripeClient(config.billing).subscriptions.update(subscription.provider_subscription_id, {
+        cancel_at_period_end: true,
+      });
+      await db.query(
+        `UPDATE subscriptions
+         SET cancel_at = COALESCE(cancel_at, current_period_end), updated_at = NOW()
+         WHERE id = $1`,
+        [subscription.id]
+      );
+      return res.json({
+        message: 'Subscription cancelled. You keep access until the end of the current period.',
+        ends_at: subscription.current_period_end,
+        portal: true,
+      });
+    }
+
     await db.query(
-      `UPDATE subscriptions
-       SET status = 'cancelled', cancelled_at = NOW()
-       WHERE id = $2`,
-      [subscription.cancel_at || new Date(), subscription.id]
+      `UPDATE subscriptions SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW()
+       WHERE id = $1`,
+      [subscription.id]
     );
     res.json({ message: 'Subscription cancelled successfully' });
   } catch (error) {
@@ -113,16 +146,47 @@ router.post('/subscription/cancel', authenticate, async (req: AuthRequest, res, 
   }
 });
 
+router.post('/portal', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const customerId = await findStoredCustomerId(db, req.userId!);
+    res.json(await startPortal(config.billing, customerId ?? ''));
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/checkout', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const { planId } = req.body;
-    const plan = planId
-      ? await db.queryOne<any>('SELECT name FROM plans WHERE id = $1', [planId])
-      : null;
-    throw new AppError(
-      501,
-      `Checkout for ${plan?.name || 'the selected plan'} isn't available yet — payment processing has not been configured on this server. You can keep using Meeti's free features.`
+    const { planId, interval = 'monthly' } = req.body ?? {};
+    if (!planId) throw new AppError(400, 'Plan ID is required');
+    if (interval !== 'monthly' && interval !== 'annual') {
+      throw new AppError(400, "Interval must be 'monthly' or 'annual'.");
+    }
+
+    const plan = await db.queryOne<any>(
+      'SELECT * FROM plans WHERE id = $1 AND active = true',
+      [planId]
     );
+    if (!plan) throw new AppError(404, 'Plan not found');
+    if (Number(plan.price_monthly || 0) <= 0) {
+      throw new AppError(400, 'The Free plan has nothing to pay for — it is already active.');
+    }
+
+    const account = await db.queryOne<any>(
+      `SELECT u.id, u.email, p.full_name
+       FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+       WHERE u.id = $1`,
+      [req.userId]
+    );
+    if (!account) throw new AppError(404, 'Account not found');
+
+    const checkout = await startCheckout(db, config.billing, plan, {
+      id: account.id,
+      email: account.email,
+      fullName: account.full_name,
+    }, interval as BillingInterval);
+
+    res.json(checkout);
   } catch (error) {
     next(error);
   }

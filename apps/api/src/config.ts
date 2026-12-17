@@ -64,6 +64,14 @@ export const config = {
     analysisUsdPerCall: parseFloat(process.env.AI_ANALYSIS_USD_PER_CALL || '0.01'),
   },
 
+  billing: {
+    secretKey: process.env.STRIPE_SECRET_KEY || '',
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
+    currency: (process.env.STRIPE_CURRENCY || 'usd').toLowerCase(),
+    successUrl: process.env.STRIPE_SUCCESS_URL || 'https://meeti.org.uk/dashboard/billing?checkout=success',
+    cancelUrl: process.env.STRIPE_CANCEL_URL || 'https://meeti.org.uk/dashboard/billing?checkout=cancelled',
+  },
+
   mail: {
     host: process.env.SMTP_HOST || '',
     port: parseInt(process.env.SMTP_PORT || '587', 10),

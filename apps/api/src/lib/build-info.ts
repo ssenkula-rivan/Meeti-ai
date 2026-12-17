@@ -18,6 +18,7 @@ export interface Capabilities {
   mail: boolean;
   redis: boolean;
   encryption: boolean;
+  billing: boolean;
   jwt_default: boolean;
 }
 
@@ -41,6 +42,7 @@ export function capabilities(): Capabilities {
     mail: Boolean(config.mail.host),
     redis: config.redis.enabled,
     encryption: Boolean(config.encryption.key),
+    billing: Boolean(config.billing.secretKey && config.billing.webhookSecret),
     jwt_default: config.jwt.secret === JWT_FALLBACK_SECRET,
   };
 }

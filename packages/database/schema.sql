@@ -331,6 +331,7 @@ CREATE TABLE plans (
   price_annual DECIMAL(10,2),
   limits JSONB NOT NULL,
   features JSONB DEFAULT '[]',
+  stripe_prices JSONB NOT NULL DEFAULT '{}'::jsonb,
   active BOOLEAN DEFAULT TRUE
 );
 
@@ -346,12 +347,15 @@ CREATE TABLE subscriptions (
   cancelled_at TIMESTAMPTZ,
   provider VARCHAR(50),
   provider_subscription_id VARCHAR(255),
+  provider_customer_id VARCHAR(255),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE INDEX idx_subscriptions_user ON subscriptions(user_id);
 CREATE INDEX idx_subscriptions_org ON subscriptions(organization_id);
+CREATE UNIQUE INDEX idx_subscriptions_provider_sub
+  ON subscriptions (provider_subscription_id) WHERE provider_subscription_id IS NOT NULL;
 
 CREATE TABLE billing_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -365,6 +369,10 @@ CREATE TABLE billing_events (
   metadata JSONB DEFAULT '{}',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX idx_billing_events_provider_event
+  ON billing_events (provider_event_id) WHERE provider_event_id IS NOT NULL;
+CREATE INDEX idx_billing_events_created ON billing_events (created_at DESC);
 
 CREATE TABLE usage_records (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

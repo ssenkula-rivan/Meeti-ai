@@ -12,6 +12,7 @@ export const metadata: Metadata = {
 const plans = [
   {
     name: 'Free',
+    slug: 'free',
     price: '$0',
     note: 'available now',
     features: [
@@ -25,6 +26,7 @@ const plans = [
   },
   {
     name: 'Pro',
+    slug: 'pro',
     price: '$9.99',
     note: 'planned · not yet available',
     features: [
@@ -39,6 +41,7 @@ const plans = [
   },
   {
     name: 'Business',
+    slug: 'business',
     price: '$29.99',
     note: 'planned · not yet available',
     features: [
@@ -53,7 +56,20 @@ const plans = [
   },
 ];
 
-export default function Pricing() {
+async function checkoutEnabled(): Promise<boolean> {
+  const base = process.env.NEXT_PUBLIC_API_URL || 'https://api.meeti.org.uk';
+  try {
+    const res = await fetch(`${base}/health`, { next: { revalidate: 3600 } });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.capabilities?.billing);
+  } catch {
+    return false;
+  }
+}
+
+export default async function Pricing() {
+  const live = await checkoutEnabled();
   return (
     <div className="min-h-screen bg-white text-gray-900">
       <header className="border-b">
@@ -66,26 +82,45 @@ export default function Pricing() {
         <h1 className="text-3xl font-bold mb-2 text-center">Pricing</h1>
         <p className="text-gray-600 text-center mb-6">Simple plans that scale with your meetings.</p>
         <div className="max-w-2xl mx-auto mb-10 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 text-center">
-          Paid plans are <strong>not yet available</strong>. Checkout is not active and we
-          do not currently process any payment &mdash; only the Free plan can be used today.
-          Pro and Business pricing below is indicative and subject to change.
+          {live ? (
+            <>Paid plans are <strong>live</strong>. Upgrades are handled in Stripe Checkout and
+            can be cancelled at any time from Settings &rarr; Billing.</>
+          ) : (
+            <>Paid plans are <strong>not yet available</strong>. Checkout is not active and we
+            do not currently process any payment &mdash; only the Free plan can be used today.
+            Pro and Business pricing below is indicative and subject to change.</>
+          )}
         </div>
         <div className="grid md:grid-cols-3 gap-6">
           {plans.map((p) => (
-            <div key={p.name} className="border rounded-2xl p-6">
+            <div key={p.name} className="border rounded-2xl p-6 flex flex-col">
               <h2 className="text-lg font-semibold">{p.name}</h2>
               <div className="text-3xl font-bold mt-2">{p.price}</div>
-              <div className="text-sm text-gray-500 mb-4">{p.note}</div>
-              <ul className="space-y-2 text-sm text-gray-700">
+              <div className="text-sm text-gray-500 mb-4">
+                {p.slug === 'free' ? 'available now' : live ? 'per month, billed monthly' : p.note}
+              </div>
+              <ul className="space-y-2 text-sm text-gray-700 flex-1">
                 {p.features.map((f) => (
                   <li key={f} className="flex gap-2"><span className="text-primary">•</span>{f}</li>
                 ))}
               </ul>
+              <Link
+                href={p.slug === 'free' ? '/register' : live ? '/dashboard/billing' : '/register'}
+                className={`mt-6 inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                  p.slug === 'free'
+                    ? 'border border-gray-300 text-gray-900 hover:bg-gray-50'
+                    : 'bg-primary text-primary-foreground hover:opacity-90'
+                }`}
+              >
+                {p.slug === 'free' ? 'Start free' : live ? `Choose ${p.name}` : `${p.name} coming soon`}
+              </Link>
             </div>
           ))}
         </div>
         <p className="text-xs text-gray-400 text-center mt-8">
-          Prices in USD. Paid billing is not currently offered &mdash; see our{' '}
+          {live
+            ? 'Prices in USD, billed through Stripe. Cancel any time — see our '
+            : 'Prices in USD. Paid billing is not currently offered — see our '}
           <Link href="/terms" className="underline">Terms of Service</Link>.
         </p>
       </main>

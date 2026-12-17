@@ -313,8 +313,11 @@ export const billingApi = {
   getUsageSummary: () =>
     api.get<UsageSummary>('/billing/usage-summary'),
 
-  startCheckout: (planId: string) =>
-    api.post<any>('/billing/checkout', { planId }),
+  startCheckout: (planId: string, interval: 'monthly' | 'annual' = 'monthly') =>
+    api.post<{ url: string; sessionId: string }>('/billing/checkout', { planId, interval }),
+
+  createPortalSession: () =>
+    api.post<{ url: string }>('/billing/portal'),
 
   cancelSubscription: () =>
     api.post<any>('/billing/subscription/cancel'),
