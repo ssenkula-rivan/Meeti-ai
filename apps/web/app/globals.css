@@ -194,3 +194,13 @@ html.dark :is(input, select, textarea) {
   background-color: hsl(var(--card));
   color: hsl(var(--foreground));
 }
+
+
+@keyframes meeti-install-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.meeti-install-sheet {
+  animation: meeti-install-rise 0.22s ease-out;
+}

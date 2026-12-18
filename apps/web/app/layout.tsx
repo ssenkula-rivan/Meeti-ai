@@ -1,9 +1,14 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme';
+import { AppInstallPrompt } from '@/components/app-install';
 
 const themeInitScript = `
 (function(){try{var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='light';}var r=document.documentElement;r.classList.toggle('dark',t==='dark');}catch(e){document.documentElement.classList.remove('dark');}})();
+`;
+
+const pwaInitScript = `
+(function(){window.__meetiBip=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__meetiBip=e;});try{if('serviceWorker' in navigator&&!(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});}}catch(e){}})();
 `;
 
 export const metadata: Metadata = {
@@ -53,10 +58,16 @@ export const metadata: Metadata = {
     googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
   },
   manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    title: 'Meeti',
+    statusBarStyle: 'default',
+  },
   icons: {
     icon: [
       { url: '/favicon-16.png', sizes: '16x16', type: 'image/png' },
       { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
       { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
     ],
     apple: [
@@ -71,6 +82,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   colorScheme: 'light dark',
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({
@@ -81,10 +93,15 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <meta name="mobile-web-app-capable" content="yes" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: pwaInitScript }} />
       </head>
       <body className="font-sans antialiased bg-background text-foreground">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          {children}
+          <AppInstallPrompt />
+        </ThemeProvider>
       </body>
     </html>
   );
