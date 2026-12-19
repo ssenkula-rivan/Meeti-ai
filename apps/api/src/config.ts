@@ -35,6 +35,10 @@ export const config = {
     expiresIn: '7d',
   },
 
+  password: {
+    rounds: Math.max(4, Math.min(15, parseInt(process.env.BCRYPT_ROUNDS || '12', 10) || 12)),
+  },
+
   app: {
     url: (process.env.WEB_APP_URL || 'https://meeti.org.uk').replace(/\/+$/, ''),
   },
@@ -130,4 +134,8 @@ if (config.nodeEnv === 'production' && !process.env.JWT_SECRET) {
 
 if (config.nodeEnv === 'production' && !process.env.APP_ENCRYPTION_KEY) {
   throw new Error('FATAL: APP_ENCRYPTION_KEY must be set in production so OAuth tokens are not stored in plaintext.');
+}
+
+if (config.nodeEnv === 'production' && config.password.rounds < 10) {
+  throw new Error(`FATAL: BCRYPT_ROUNDS is ${config.password.rounds} in production. Password hashes must cost at least 10.`);
 }

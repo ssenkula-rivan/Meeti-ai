@@ -3,6 +3,7 @@ import type { Server } from 'http';
 import type { AddressInfo } from 'net';
 
 const h = vi.hoisted(() => {
+  process.env.BCRYPT_ROUNDS = '4';
   const state = {
     users: [] as any[],
     tokens: [] as any[],

@@ -142,7 +142,7 @@ router.post('/register', async (req, res, next) => {
       throw new AppError(400, 'Email already registered');
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await bcrypt.hash(password, config.password.rounds);
     const user = await userRepo.create(email, passwordHash);
 
     await userRepo.createProfile(user.id, {
@@ -484,7 +484,7 @@ router.post('/reset-password', async (req, res, next) => {
       throw new AppError(400, 'Choose a password you have not used here before.');
     }
 
-    await userRepo.setPasswordHash(result.userId, await bcrypt.hash(password, 12));
+    await userRepo.setPasswordHash(result.userId, await bcrypt.hash(password, config.password.rounds));
     await verification.revoke(result.userId, 'password_reset');
 
     res.json({ reset: true });
