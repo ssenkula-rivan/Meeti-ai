@@ -1,4 +1,5 @@
 import { config } from '../config';
+import { smsService } from '../services/sms';
 
 const JWT_FALLBACK_SECRET = 'change-this-secret';
 
@@ -16,6 +17,7 @@ export interface Capabilities {
   google: boolean;
   zoom: boolean;
   mail: boolean;
+  sms: boolean;
   redis: boolean;
   encryption: boolean;
   billing: boolean;
@@ -40,6 +42,7 @@ export function capabilities(): Capabilities {
     google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     zoom: Boolean(process.env.ZOOM_CLIENT_ID && process.env.ZOOM_CLIENT_SECRET),
     mail: Boolean(config.mail.host),
+    sms: smsService.isConfigured(),
     redis: config.redis.enabled,
     encryption: Boolean(config.encryption.key),
     billing: Boolean(config.billing.secretKey && config.billing.webhookSecret),

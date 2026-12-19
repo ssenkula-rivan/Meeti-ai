@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { ZodError } from 'zod';
 
 export class AppError extends Error {
   constructor(
@@ -21,6 +22,16 @@ export function errorHandler(
     return res.status(err.statusCode).json({
       error: err.message,
       status: err.statusCode
+    });
+  }
+
+  if (err instanceof ZodError) {
+    const issue = err.issues?.[0] || (err as any).errors?.[0];
+    const field = issue?.path?.filter((part: unknown) => typeof part === 'string' || typeof part === 'number').join('.');
+    return res.status(400).json({
+      error: issue?.message || 'Invalid request',
+      ...(field ? { field } : {}),
+      status: 400
     });
   }
 

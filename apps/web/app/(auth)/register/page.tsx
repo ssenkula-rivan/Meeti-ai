@@ -44,7 +44,9 @@ export default function RegisterPage() {
     try {
       const response = await authApi.register(email, password, fullName);
       setAuthToken(response.data.token);
-      router.push('/onboarding');
+      const devCode = response.data.verification?.dev_code;
+      if (devCode) sessionStorage.setItem('meeti.dev.email_code', devCode);
+      router.push(response.data.user.email_verified ? '/onboarding' : '/verify');
     } catch (err: any) {
       setError(err.response?.data?.error || 'We couldn’t create your account. Please try again.');
       setLoading(false);

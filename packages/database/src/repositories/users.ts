@@ -25,6 +25,41 @@ export class UserRepository implements IUserRepository {
     await this.db.query('UPDATE users SET last_active_at = NOW() WHERE id = $1', [id]);
   }
 
+  async setEmail(id: string, email: string): Promise<void> {
+    await this.db.query(
+      `UPDATE users SET email = $2, email_verified = FALSE, updated_at = NOW() WHERE id = $1`,
+      [id, email]
+    );
+  }
+
+  async setPhone(id: string, phone: string): Promise<void> {
+    await this.db.query(
+      `UPDATE users SET phone = $2, phone_verified = FALSE, updated_at = NOW() WHERE id = $1`,
+      [id, phone]
+    );
+  }
+
+  async setEmailVerified(id: string, verified: boolean): Promise<void> {
+    await this.db.query(
+      `UPDATE users SET email_verified = $2, updated_at = NOW() WHERE id = $1`,
+      [id, verified]
+    );
+  }
+
+  async setPhoneVerified(id: string, verified: boolean): Promise<void> {
+    await this.db.query(
+      `UPDATE users SET phone_verified = $2, updated_at = NOW() WHERE id = $1`,
+      [id, verified]
+    );
+  }
+
+  async setPasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.db.query(
+      `UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1`,
+      [id, passwordHash]
+    );
+  }
+
   async delete(id: string): Promise<void> {
     await this.db.query('DELETE FROM users WHERE id = $1', [id]);
   }

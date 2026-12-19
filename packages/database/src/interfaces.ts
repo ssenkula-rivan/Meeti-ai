@@ -10,6 +10,8 @@ import {
   ActionItem,
   MeetingSummary,
   MeetingDecision,
+  VerificationToken,
+  VerificationPurpose,
 } from './types';
 import { Organization, OrganizationMember } from './repositories/organizations';
 
@@ -133,6 +135,25 @@ export interface IUserIdentityRepository {
   findByEmail(email: string): Promise<User | null>;
   updateLastActive(id: string): Promise<void>;
   delete(id: string): Promise<void>;
+  setEmail(id: string, email: string): Promise<void>;
+  setPhone(id: string, phone: string): Promise<void>;
+  setEmailVerified(id: string, verified: boolean): Promise<void>;
+  setPhoneVerified(id: string, verified: boolean): Promise<void>;
+  setPasswordHash(id: string, passwordHash: string): Promise<void>;
+}
+
+export interface IVerificationTokenRepository {
+  create(token: {
+    userId: string;
+    purpose: VerificationPurpose;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<VerificationToken>;
+  findLatest(userId: string, purpose: VerificationPurpose): Promise<VerificationToken | null>;
+  findByHash(tokenHash: string): Promise<VerificationToken | null>;
+  markConsumed(id: string): Promise<void>;
+  registerAttempt(id: string): Promise<void>;
+  revoke(userId: string, purpose: VerificationPurpose): Promise<void>;
 }
 
 export interface IUserProfileRepository {

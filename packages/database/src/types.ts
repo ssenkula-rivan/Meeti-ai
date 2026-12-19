@@ -144,6 +144,19 @@ export interface MeetingDecision {
   created_at: Date;
 }
 
+export type VerificationPurpose = 'email' | 'phone' | 'password_reset';
+
+export interface VerificationToken {
+  id: string;
+  user_id: string;
+  purpose: VerificationPurpose;
+  token_hash: string;
+  expires_at: Date;
+  attempts: number;
+  consumed_at?: Date | null;
+  created_at: Date;
+}
+
 export interface Subscription {
   id: string;
   user_id?: string;

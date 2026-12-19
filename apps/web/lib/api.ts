@@ -55,6 +55,38 @@ export interface AuthResponse {
   token: string;
 }
 
+export interface VerificationHint {
+  email_masked: string;
+  code_sent: boolean;
+  delivery: { email: boolean; sms: boolean };
+  dev_code?: string;
+}
+
+export interface RegisterResponse {
+  user: { id: string; email: string; email_verified: boolean };
+  verification: VerificationHint;
+  token: string;
+}
+
+export interface VerificationState {
+  email: string;
+  email_masked: string;
+  email_verified: boolean;
+  phone: string | null;
+  phone_masked: string | null;
+  phone_verified: boolean;
+  resend_after_seconds: number;
+  delivery: { email: boolean; sms: boolean };
+}
+
+export interface CodeIssueResponse {
+  sent: boolean;
+  destination: string;
+  expires_at: string;
+  resend_after_seconds: number;
+  dev_code?: string;
+}
+
 export interface UserProfileResponse {
   user: User;
   profile: Profile;
@@ -134,10 +166,48 @@ export interface Speaker {
 
 export const authApi = {
   register: (email: string, password: string, fullName?: string) =>
-    api.post<AuthResponse>('/auth/register', { email, password, fullName }),
+    api.post<RegisterResponse>('/auth/register', { email, password, fullName }),
 
   login: (email: string, password: string) =>
     api.post<AuthResponse>('/auth/login', { email, password }),
+
+  verificationState: () => api.get<VerificationState>('/auth/verification'),
+
+  sendEmailCode: () => api.post<CodeIssueResponse>('/auth/verification/email/send', {}),
+
+  confirmEmailCode: (code: string) =>
+    api.post<{ verified: boolean; email_verified: boolean }>('/auth/verification/email/confirm', { code }),
+
+  changeEmail: (email: string) =>
+    api.patch<{
+      changed: boolean;
+      email: string;
+      email_masked: string;
+      email_verified?: boolean;
+      code_sent?: boolean;
+      resend_after_seconds?: number;
+      dev_code?: string;
+    }>('/auth/email', { email }),
+
+  sendPhoneCode: (phone?: string) =>
+    api.post<CodeIssueResponse>('/auth/verification/phone/send', phone ? { phone } : {}),
+
+  confirmPhoneCode: (code: string) =>
+    api.post<{ verified: boolean; phone_verified: boolean }>('/auth/verification/phone/confirm', { code }),
+
+  forgotPassword: (email: string) =>
+    api.post<{
+      accepted: boolean;
+      delivery_configured: boolean;
+      retry_after_seconds: number;
+      message: string;
+    }>('/auth/forgot-password', { email }),
+
+  resetPassword: (token: string, password: string) =>
+    api.post<{ reset: boolean }>('/auth/reset-password', { token, password }),
+
+  resetLinkStatus: (token: string) =>
+    api.get<{ valid: boolean; email_masked?: string }>('/auth/reset-password', { params: { token } }),
 
   getProfile: () => api.get<UserProfileResponse>('/auth/me'),
 

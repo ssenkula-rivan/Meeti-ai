@@ -178,9 +178,12 @@ export default function LoginPage() {
                   />
                   Remember this session
                 </label>
-                <span className="text-sm text-muted-foreground" title="Password reset needs a backend endpoint that does not exist yet.">
+                <Link
+                  href="/forgot-password"
+                  className="text-sm font-semibold text-primary hover:opacity-80"
+                >
                   Forgot password?
-                </span>
+                </Link>
               </div>
 
               <button

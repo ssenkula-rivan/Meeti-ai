@@ -2,7 +2,8 @@
 export type FlagName =
   | 'RECORDING_CONSENT'
   | 'TOKEN_ROTATION'
-  | 'CONFIDENCE_HIGHLIGHT';
+  | 'CONFIDENCE_HIGHLIGHT'
+  | 'AUTH_DEV_ECHO';
 
 const TRUTHY = new Set(['true', '1']);
 

@@ -40,6 +40,21 @@ CREATE TABLE oauth_accounts (
 
 CREATE INDEX idx_oauth_user ON oauth_accounts(user_id);
 
+CREATE TABLE verification_tokens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose VARCHAR(24) NOT NULL CHECK (purpose IN ('email', 'phone', 'password_reset')),
+  token_hash VARCHAR(64) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_verification_tokens_hash ON verification_tokens(token_hash);
+
+CREATE INDEX idx_verification_tokens_lookup ON verification_tokens(user_id, purpose, created_at DESC);
+
 CREATE TABLE organizations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(255) NOT NULL,

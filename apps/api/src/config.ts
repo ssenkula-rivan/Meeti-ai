@@ -35,6 +35,16 @@ export const config = {
     expiresIn: '7d',
   },
 
+  app: {
+    url: (process.env.WEB_APP_URL || 'https://meeti.org.uk').replace(/\/+$/, ''),
+  },
+
+  sms: {
+    accountSid: process.env.TWILIO_ACCOUNT_SID || '',
+    authToken: process.env.TWILIO_AUTH_TOKEN || '',
+    from: process.env.TWILIO_FROM_NUMBER || '',
+  },
+
   encryption: {
     key: process.env.APP_ENCRYPTION_KEY || '',
   },
