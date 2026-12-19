@@ -22,16 +22,7 @@ import {
   type MeetingSummary,
 } from '../../lib/api';
 import { useTheme, makeStyles, type Colors } from '../../theme';
-
-const LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'sw', label: 'Swahili' },
-  { code: 'lg', label: 'Luganda' },
-  { code: 'fr', label: 'French' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'de', label: 'German' },
-  { code: 'ar', label: 'Arabic' },
-];
+import { TRANSLATION_LANGUAGES, normalizeCode, suggestTranslationLanguage } from '../../lib/languages';
 
 type TabType = 'summary' | 'actionItems' | 'transcript';
 
@@ -278,7 +269,13 @@ export default function MeetingDetailScreen() {
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.exportButton, styles.exportButtonTertiary]}
-              onPress={() => setShowTranslationModal(true)}
+              onPress={() => {
+                const notes = normalizeCode(meeting?.output_language);
+                if (!selectedLanguage || selectedLanguage === notes) {
+                  setSelectedLanguage(suggestTranslationLanguage(notes));
+                }
+                setShowTranslationModal(true);
+              }}
             >
               <Ionicons name="language" size={16} color={colors.onPrimary} />
               <Text style={styles.exportButtonText}>Translate</Text>
@@ -501,7 +498,7 @@ export default function MeetingDetailScreen() {
               </TouchableOpacity>
             </View>
             <View style={styles.languageList}>
-              {LANGUAGES.map((lang) => (
+              {TRANSLATION_LANGUAGES.map((lang) => (
                 <TouchableOpacity
                   key={lang.code}
                   style={[styles.languageItem, selectedLanguage === lang.code && styles.languageItemSelected]}

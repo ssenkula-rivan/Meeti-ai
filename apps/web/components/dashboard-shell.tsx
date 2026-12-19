@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authApi, billingApi, organizationsApi, type UserProfileResponse, getAuthToken, clearAuthToken} from '@/lib/api';
+import { setDocumentLanguage } from '@/lib/document-language';
 import { Sidebar, TopBar, Icon, ProfileProvider } from '@/components/dashboard';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -39,6 +40,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       })
       .finally(() => setReady(true));
   }, []);
+
+  useEffect(() => {
+    const preferred = profile?.profile?.preferred_language;
+    if (!preferred) return;
+    setDocumentLanguage(preferred);
+  }, [profile]);
 
   useEffect(() => {
     const userId = profile?.user?.id;

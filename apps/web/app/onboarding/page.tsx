@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authApi, type Profile, getAuthToken} from '@/lib/api';
+import { SUPPORTED_LANGUAGES } from '@/lib/languages';
+import { setDocumentLanguage } from '@/lib/document-language';
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -53,10 +55,16 @@ export default function OnboardingPage() {
       if (fullName) apiData.full_name = fullName;
       if (country) apiData.country = country;
       if (timezone) apiData.timezone = timezone;
-      if (preferredLanguage) apiData.preferred_language = preferredLanguage;
+      if (preferredLanguage) {
+        apiData.preferred_language = preferredLanguage;
+        apiData.output_language = preferredLanguage;
+      }
       if (finalUseCase) apiData.use_case = finalUseCase;
 
       await authApi.updateProfile(apiData);
+      if (preferredLanguage) {
+        setDocumentLanguage(preferredLanguage);
+      }
 
       router.push('/permissions');
     } catch (error) {
@@ -184,11 +192,9 @@ export default function OnboardingPage() {
                     onChange={(e) => setPreferredLanguage(e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-violet-500"
                   >
-                    <option value="en">English</option>
-                    <option value="sw">Swahili</option>
-                    <option value="lg">Luganda</option>
-                    <option value="fr">French</option>
-                    <option value="es">Spanish</option>
+                    {SUPPORTED_LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>{l.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>

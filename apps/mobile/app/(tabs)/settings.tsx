@@ -14,14 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, type Colors } from '../../theme';
 import { authApi, getActiveApiUrl, setCustomApiUrl, DEFAULT_API_URL, type UserProfileResponse } from '../../lib/api';
-
-const LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'sw', label: 'Swahili' },
-  { code: 'lg', label: 'Luganda' },
-  { code: 'fr', label: 'French' },
-  { code: 'es', label: 'Spanish' },
-];
+import { NOTES_LANGUAGES, withStored } from '../../lib/languages';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -230,7 +223,7 @@ export default function SettingsScreen() {
         <Text style={styles.sublabel}>Preferred language for generated notes and action items</Text>
 
         <View style={styles.languageOptions}>
-          {LANGUAGES.map((lang) => {
+          {withStored(NOTES_LANGUAGES, outputLanguage).map((lang) => {
             const isSelected = outputLanguage === lang.code;
             return (
               <TouchableOpacity

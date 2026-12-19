@@ -19,17 +19,9 @@ import {
   type Speaker,
 } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
+import { AUTO_DETECT, TRANSLATION_LANGUAGES, languageLabel, normalizeLanguageCode, suggestTranslationLanguage } from '@/lib/languages';
 
 type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'risks' | 'followups' | 'files';
-
-const TRANSLATION_LANGUAGES = [
-  { code: 'sw', label: 'Swahili' },
-  { code: 'lg', label: 'Luganda' },
-  { code: 'fr', label: 'French' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'de', label: 'German' },
-  { code: 'ar', label: 'Arabic' },
-];
 
 const TYPE_LABELS: Record<string, string> = {
   business: 'Business meeting',
@@ -167,6 +159,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
       ]);
 
       setMeeting(meetingRes.data);
+      setSelectedLang(suggestTranslationLanguage(meetingRes.data?.output_language));
       setEditTitle(meetingRes.data.title || '');
       setEditType(meetingRes.data.meeting_type || 'business');
       setSummary(summaryRes.data || null);
@@ -200,6 +193,19 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
     const match = speakers.find((s) => s.id === seg.speaker_id || s.speaker_label === seg.speaker_label);
     return match?.display_name || named;
   };
+
+  const transcriptLanguages = useMemo(() => {
+    const raw = meeting?.detected_languages?.length
+      ? meeting.detected_languages
+      : segments.map((seg) => seg.language);
+    const seen: string[] = [];
+    for (const code of raw) {
+      const normalized = normalizeLanguageCode(code);
+      if (!normalized || normalized === AUTO_DETECT || seen.includes(normalized)) continue;
+      seen.push(normalized);
+    }
+    return seen;
+  }, [meeting, segments]);
 
   const people = useMemo(() => {
     const map = new Map<string, { key: string; name: string; passages: number; speakerId?: string }>();
@@ -593,11 +599,11 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                 : meeting.status === 'archived' ? 'bg-gray-100 text-gray-700'
                 : 'bg-blue-100 text-blue-700'
               }`}>{meeting.status}</span>
-              {meeting.detected_languages?.length ? (
-                <span className="font-medium uppercase text-muted-foreground">Audio: {meeting.detected_languages.map((l) => l.toUpperCase()).join(', ')}</span>
+              {transcriptLanguages.length ? (
+                <span className="font-medium text-muted-foreground">Audio: {transcriptLanguages.map((l) => languageLabel(l)).join(', ')}</span>
               ) : null}
               {meeting.output_language && meeting.output_language !== 'en' ? (
-                <span className="font-medium uppercase text-primary">Notes: {meeting.output_language.toUpperCase()}</span>
+                <span className="font-medium text-primary">Notes: {languageLabel(meeting.output_language)}</span>
               ) : null}
               {copyNote ? <span className="font-medium text-success">{copyNote}</span> : null}
             </div>
@@ -918,7 +924,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                     />
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground">
-                    <Icon.Sparkles className="h-3.5 w-3.5 text-primary" /> {(meeting as any).source_language || meeting.output_language || 'en'}
+                    <Icon.Sparkles className="h-3.5 w-3.5 text-primary" /> {transcriptLanguages.length ? transcriptLanguages.map((l) => languageLabel(l)).join(', ') : 'Auto-detect'}
                   </span>
                   <select
                     value={speakerFilter}
@@ -1203,7 +1209,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                   <h2 className="text-[15px] font-bold text-foreground">Language &amp; confidence</h2>
                   <div className="mt-4 flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">Transcript language</span>
-                    <span className="rounded-md bg-surface-soft px-2.5 py-1 text-xs font-semibold text-foreground">{(meeting as any).source_language || meeting.output_language || 'en'}</span>
+                    <span className="rounded-md bg-surface-soft px-2.5 py-1 text-xs font-semibold text-foreground">{transcriptLanguages.length ? transcriptLanguages.map((l) => languageLabel(l)).join(', ') : 'Auto-detect'}</span>
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">Auto-detected from the original audio.</p>
                   <div className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">

@@ -5,6 +5,7 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { meetingsApi, type Meeting } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
+import { languageLabel } from '@/lib/languages';
 
 type StageState = 'waiting' | 'active' | 'done';
 
@@ -214,7 +215,7 @@ export default function ProcessingPage() {
                 <Detail label="Meeting" value={meeting?.title || '—'} />
                 <Detail label="Date" value={meeting ? new Date(meeting.started_at || meeting.created_at).toLocaleString() : '—'} />
                 <Detail label="Duration" value={meeting ? fmtDuration(meeting.duration_seconds) || 'Not yet recorded' : '—'} />
-                <Detail label="Notes language" value={meeting?.output_language?.toUpperCase() || '—'} />
+                <Detail label="Notes language" value={meeting?.output_language ? languageLabel(meeting.output_language) : '—'} />
               </dl>
             </div>
 

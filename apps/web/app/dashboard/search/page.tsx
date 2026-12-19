@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { meetingsApi, notesApi, type Meeting, type ManualNote } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
+import { languageLabel } from '@/lib/languages';
 
 
 function statusPill(status: string) {
@@ -283,7 +284,7 @@ function SearchContent() {
                           <Icon.Clock className="h-3.5 w-3.5" /> {formatDuration(meeting.duration_seconds)}
                         </span>
                         {meeting.meeting_type && <span className="capitalize">{meeting.meeting_type.replace('_', ' ')}</span>}
-                        {meeting.output_language && <span className="uppercase">{meeting.output_language}</span>}
+                        {meeting.output_language && <span>{languageLabel(meeting.output_language)}</span>}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">

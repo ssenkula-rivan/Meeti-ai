@@ -5,15 +5,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, oauthApi, type Profile, getAuthToken, clearAuthToken} from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
+import { OUTPUT_LANGUAGES, withSelected } from '@/lib/languages';
+import { resetDocumentLanguage, setDocumentLanguage } from '@/lib/document-language';
 
-
-const LANGUAGES = [
-  { value: 'en', label: 'English' },
-  { value: 'sw', label: 'Swahili' },
-  { value: 'lg', label: 'Luganda' },
-  { value: 'fr', label: 'French' },
-  { value: 'es', label: 'Spanish' },
-];
 
 const DATE_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'];
 
@@ -111,6 +105,9 @@ export default function SettingsPage() {
     }
   };
 
+  const interfaceOptions = withSelected(OUTPUT_LANGUAGES, formData.preferredLanguage);
+  const notesOptions = withSelected(OUTPUT_LANGUAGES, formData.outputLanguage);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -126,6 +123,9 @@ export default function SettingsPage() {
       if (formData.timeFormat) apiData.time_format = formData.timeFormat;
 
       await authApi.updateProfile(apiData);
+      if (apiData.preferred_language) {
+        setDocumentLanguage(apiData.preferred_language);
+      }
       setMessage({ tone: 'info', text: 'Your profile has been saved.' });
       await loadProfile();
     } catch (error) {
@@ -146,6 +146,7 @@ export default function SettingsPage() {
     try {
       await authApi.deleteAccount(deletePassword);
       clearAuthToken();
+      resetDocumentLanguage();
       router.replace('/');
     } catch (error: any) {
       const status = error?.response?.status;
@@ -259,8 +260,11 @@ export default function SettingsPage() {
                     onChange={(e) => setFormData({ ...formData, preferredLanguage: e.target.value })}
                     className={inputCls}
                   >
-                    {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    {interfaceOptions.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                   </select>
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    Announces your language to browsers and screen readers. Translated buttons and menus are not shipped yet.
+                  </p>
                 </div>
                 <div>
                   <label htmlFor="outputLanguage" className={labelCls}>Preferred notes language</label>
@@ -270,7 +274,7 @@ export default function SettingsPage() {
                     onChange={(e) => setFormData({ ...formData, outputLanguage: e.target.value })}
                     className={inputCls}
                   >
-                    {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    {notesOptions.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                   </select>
                 </div>
                 <div>

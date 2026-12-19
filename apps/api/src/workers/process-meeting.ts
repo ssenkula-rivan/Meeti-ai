@@ -32,6 +32,7 @@ import {
   SlackMeetingNotifier,
 } from '../services';
 import { getUsageService } from '../services/usage';
+import { normalizeLanguageCode, resolveSttLanguage } from '../services/languages';
 
 let connection: IORedis | null = null;
 
@@ -124,7 +125,7 @@ export async function processMeeting(meetingId: string): Promise<void> {
 
     const transcriptionResult = await transcriptionService.transcribe(
       audioFilePath,
-      meeting.source_language || undefined,
+      resolveSttLanguage(meeting.source_language),
     );
 
     const existingSpeakers = await transcriptRepo.getSpeakers(meetingId);
@@ -179,10 +180,29 @@ export async function processMeeting(meetingId: string): Promise<void> {
       console.error(`Failed to meter transcription usage for ${meetingId}:`, meterErr);
     }
 
+    let notesLanguage = normalizeLanguageCode(meeting.output_language);
+    if (!notesLanguage || notesLanguage === 'auto') {
+      const profileRow = await db.queryOne<{ output_language?: string }>(
+        'SELECT output_language FROM profiles WHERE user_id = $1',
+        [meeting.user_id],
+      );
+      notesLanguage = normalizeLanguageCode(profileRow?.output_language);
+    }
+    if (!notesLanguage || notesLanguage === 'auto') {
+      notesLanguage = undefined;
+    } else if (normalizeLanguageCode(meeting.output_language) !== notesLanguage) {
+      try {
+        await db.query('UPDATE meetings SET output_language = $1 WHERE id = $2', [notesLanguage, meetingId]);
+      } catch (syncErr) {
+        console.error(`Failed to store notes language for ${meetingId}:`, syncErr);
+      }
+    }
+
     const analysis = await analyzer.analyzeMeeting(
       transcriptionResult.text,
       meeting.meeting_type,
-      meeting.title
+      meeting.title,
+      notesLanguage,
     );
 
     await actionItemRepo.createSummary(

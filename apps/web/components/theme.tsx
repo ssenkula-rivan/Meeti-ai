@@ -5,17 +5,27 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
 } from 'react';
+import { usePathname } from 'next/navigation';
 
 type Theme = 'light' | 'dark';
 
 const STORAGE_KEY = 'meeti-theme';
 
+const LIGHT_ONLY_PREFIXES = ['/dashboard', '/onboarding', '/permissions'];
+
+function isLightOnlyPath(pathname: string | null) {
+  if (!pathname) return false;
+  return LIGHT_ONLY_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
 type ThemeContextValue = {
   theme: Theme;
   setTheme: (t: Theme) => void;
   toggle: () => void;
+  lightOnly: boolean;
 };
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
@@ -28,13 +38,18 @@ function applyTheme(theme: Theme) {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('light');
+  const pathname = usePathname();
+  const lightOnly = isLightOnlyPath(pathname);
 
   useEffect(() => {
     const stored = (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? null;
     const initial: Theme = stored === 'light' || stored === 'dark' ? stored : 'light';
     setThemeState(initial);
-    applyTheme(initial);
   }, []);
+
+  useLayoutEffect(() => {
+    applyTheme(lightOnly ? 'light' : theme);
+  }, [theme, lightOnly]);
 
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t);
@@ -46,8 +61,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setTheme(theme === 'dark' ? 'light' : 'dark');
   }, [theme, setTheme]);
 
+  const value: ThemeContextValue = {
+    theme: lightOnly ? 'light' : theme,
+    setTheme,
+    toggle,
+    lightOnly,
+  };
+
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggle }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );
@@ -60,8 +82,9 @@ export function useTheme(): ThemeContextValue {
 }
 
 export function ThemeToggle({ className = '' }: { className?: string }) {
-  const { theme, toggle } = useTheme();
+  const { theme, toggle, lightOnly } = useTheme();
   const isDark = theme === 'dark';
+  if (lightOnly) return null;
   return (
     <button
       type="button"

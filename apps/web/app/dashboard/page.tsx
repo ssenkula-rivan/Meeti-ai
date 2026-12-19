@@ -66,8 +66,8 @@ export default function DashboardPage() {
         actionItemsApi.getUserItems('pending').catch(() => ({ data: [] })),
         billingApi.getUsageSummary().catch(() => null),
       ]);
-      setMeetings(meetingsRes.data);
-      setActionItems(actionsRes.data || []);
+      setMeetings(Array.isArray(meetingsRes.data) ? meetingsRes.data : []);
+      setActionItems(Array.isArray(actionsRes.data) ? actionsRes.data : []);
       setUsage(usageRes?.data ?? null);
     } catch (error: any) {
       console.error('Failed to load data:', error);
@@ -154,11 +154,11 @@ export default function DashboardPage() {
   const firstName = (profile?.profile?.full_name || '').split(' ')[0];
   const recent = meetings.slice(0, 5);
 
-  const planName = usage?.plan.name;
-  const usageLimit = usage?.transcriptionMinutes.limit ?? 0;
-  const usageUsed = usage?.transcriptionMinutes.used ?? 0;
+  const planName = usage?.plan?.name;
+  const usageLimit = usage?.transcriptionMinutes?.limit ?? 0;
+  const usageUsed = usage?.transcriptionMinutes?.used ?? 0;
   const usagePct = usageLimit > 0 ? Math.min(100, Math.round((usageUsed / usageLimit) * 100)) : 0;
-  const storageGB = usage?.limits.storageGB ?? 0;
+  const storageGB = usage?.limits?.storageGB ?? 0;
   const now = new Date();
   const resetsLabel = new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 

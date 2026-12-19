@@ -204,3 +204,52 @@ html.dark :is(input, select, textarea) {
 .meeti-install-sheet {
   animation: meeti-install-rise 0.22s ease-out;
 }
+
+
+@keyframes meeti-marquee-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+.meeti-marquee > div {
+  animation: meeti-marquee-scroll linear infinite;
+}
+
+.meeti-marquee::before,
+.meeti-marquee::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 5rem;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.meeti-marquee::before { left: 0; background: linear-gradient(to right, hsl(var(--background)), transparent); }
+.meeti-marquee::after { right: 0; background: linear-gradient(to left, hsl(var(--background)), transparent); }
+
+
+@keyframes meeti-gradient-pan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.meeti-gradient-pan {
+  background-size: 220% 220%;
+  animation: meeti-gradient-pan 16s ease-in-out infinite;
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .meeti-marquee > div,
+  .meeti-gradient-pan,
+  .meeti-install-sheet { animation: none !important; }
+}
+
+
+html:not(.js) .meeti-anim {
+  opacity: 1 !important;
+  transform: none !important;
+}

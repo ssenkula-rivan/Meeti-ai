@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { config } from '../config';
+import { languagePromptName } from './languages';
 
 export interface MeetingAnalysis {
   summary: string;
@@ -23,7 +24,12 @@ export interface MeetingAnalysis {
 }
 
 export interface MeetingAnalyzer {
-  analyzeMeeting(transcript: string, meetingType?: string, meetingTitle?: string): Promise<MeetingAnalysis>;
+  analyzeMeeting(
+    transcript: string,
+    meetingType?: string,
+    meetingTitle?: string,
+    outputLanguage?: string,
+  ): Promise<MeetingAnalysis>;
 }
 
 export interface TextTranslator {
@@ -41,8 +47,17 @@ export class AnalysisService implements IAnalysisService {
     }
   }
 
-  async analyzeMeeting(transcript: string, meetingType?: string, meetingTitle?: string): Promise<MeetingAnalysis> {
+  async analyzeMeeting(
+    transcript: string,
+    meetingType?: string,
+    meetingTitle?: string,
+    outputLanguage?: string,
+  ): Promise<MeetingAnalysis> {
     if (this.openai && transcript.trim().length > 0) {
+      const languageName = languagePromptName(outputLanguage);
+      const languageRule = languageName
+        ? `Write every text value ("summary", "executiveSummary", "topics", "decisions", "actionItems", "questions", "risks", "followUps", "keyPoints") in ${languageName}. Keep proper nouns, company names, numbers, dates and currency exactly as spoken.\n\n`
+        : '';
       const prompt = `Analyze this meeting transcript and extract:
 1. A concise summary (2-3 sentences)
 2. An executive summary (1 sentence)
@@ -57,7 +72,7 @@ export class AnalysisService implements IAnalysisService {
 
 IMPORTANT: Only extract information explicitly stated in the transcript. Do not invent or assume information.
 
-Transcript:
+${languageRule}Transcript:
 ${transcript}
 
 Respond in JSON format:
@@ -185,7 +200,8 @@ Respond in JSON format:
   }
 
   async translate(text: string, targetLanguage: string): Promise<string> {
-    if (this.openai) {
+    const languageName = languagePromptName(targetLanguage);
+    if (this.openai && languageName) {
       for (const model of [config.ai.analysisModel, config.ai.analysisFallbackModel]) {
         try {
           const response = await this.openai.chat.completions.create({
@@ -193,7 +209,7 @@ Respond in JSON format:
             messages: [
               {
                 role: 'system',
-                content: `Translate the following text to ${targetLanguage}. Maintain the meaning and tone.`,
+                content: `Translate the following text to ${languageName}. Maintain the meaning and tone.`,
               },
               { role: 'user', content: text },
             ],

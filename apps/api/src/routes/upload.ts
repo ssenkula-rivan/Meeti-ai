@@ -17,6 +17,7 @@ import { AppError } from '../middleware/error-handler';
 import { queueMeeting } from '../workers/process-meeting';
 import { getUsageService } from '../services/usage';
 import { recordingConsentRequired, consentMissing } from '../services/consent';
+import { AUTO_DETECT, normalizeLanguageCode } from '../services/languages';
 import * as multer from 'multer';
 
 const router = Router();
@@ -137,8 +138,8 @@ async function handleDirectUpload(req: AuthRequest, res: any, next: any) {
 
     await meetingStore.createAudioChunk(recording.id, parseInt(chunkIndex), key);
 
-    const language = (req.body.language || '').trim();
-    if (language && language !== 'auto') {
+    const language = normalizeLanguageCode(req.body.language);
+    if (language && language !== AUTO_DETECT) {
       await db.query('UPDATE meetings SET source_language = $1 WHERE id = $2', [language, meetingId]);
     }
 
@@ -194,8 +195,8 @@ async function handleFullUpload(req: AuthRequest, res: any, next: any) {
 
     await meetingStore.createAudioChunk(recording.id, 0, key);
 
-    const language = (req.body.language || '').trim();
-    if (language && language !== 'auto') {
+    const language = normalizeLanguageCode(req.body.language);
+    if (language && language !== AUTO_DETECT) {
       await db.query('UPDATE meetings SET source_language = $1 WHERE id = $2', [language, meetingId]);
     }
 

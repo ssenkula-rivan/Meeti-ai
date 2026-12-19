@@ -16,6 +16,16 @@ import { authenticate, AuthRequest } from '../middleware/auth';
 import { AppError } from '../middleware/error-handler';
 import { getUsageService } from '../services/usage';
 import { formatMinutesDeterministically, MEETING_TEMPLATES } from '../services/minutes';
+import { isNotesLanguage, normalizeLanguageCode } from '../services/languages';
+
+const noteOutputLanguage = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .refine(isNotesLanguage, 'Choose a supported notes language')
+  .transform((value) => normalizeLanguageCode(value)!)
+  .optional();
 
 const router = Router();
 const db: Queryable = new Database(config.database);
@@ -37,7 +47,7 @@ async function ownNote(userId: string, id: string) {
 const createSchema = z.object({
   title: z.string().min(1, 'Title is required').max(500),
   meetingType: z.string().optional(),
-  outputLanguage: z.string().optional(),
+  outputLanguage: noteOutputLanguage,
   templateId: z.string().optional(),
   agenda: z.string().max(20000).optional(),
   objectives: z.string().max(20000).optional(),
@@ -51,7 +61,7 @@ const createSchema = z.object({
 const updateSchema = z.object({
   title: z.string().min(1).max(500).optional(),
   meetingType: z.string().optional(),
-  outputLanguage: z.string().optional(),
+  outputLanguage: noteOutputLanguage,
   agenda: z.string().max(20000).nullable().optional(),
   objectives: z.string().max(20000).nullable().optional(),
   content: z.string().max(200000).nullable().optional(),

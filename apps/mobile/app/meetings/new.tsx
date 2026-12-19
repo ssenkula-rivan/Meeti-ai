@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { meetingsApi } from '../../lib/api';
+import { authApi, meetingsApi } from '../../lib/api';
+import { NOTES_LANGUAGES, normalizeCode, withStored } from '../../lib/languages';
 import { useTheme, makeStyles, type Colors } from '../../theme';
 
 const MEETING_TYPES = [
@@ -44,14 +45,6 @@ const PLATFORMS: PlatformOption[] = [
   { value: 'other', label: 'Other', requiresLink: false },
 ];
 
-const LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'sw', label: 'Swahili' },
-  { code: 'lg', label: 'Luganda' },
-  { code: 'fr', label: 'French' },
-  { code: 'es', label: 'Spanish' },
-];
-
 export default function NewMeetingScreen() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -62,6 +55,17 @@ export default function NewMeetingScreen() {
   const [platform, setPlatform] = useState('in-person');
   const [meetingLink, setMeetingLink] = useState('');
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    authApi.getProfile()
+      .then((res) => {
+        const saved = normalizeCode(res.data?.profile?.output_language);
+        if (active && saved) setOutputLanguage(saved);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const selectedPlatform = PLATFORMS.find((p) => p.value === platform) ?? PLATFORMS[0];
 
@@ -180,7 +184,7 @@ export default function NewMeetingScreen() {
         <View style={styles.formGroup}>
           <Text style={styles.label}>Notes Language</Text>
           <View style={styles.languagesContainer}>
-            {LANGUAGES.map((lang) => {
+            {withStored(NOTES_LANGUAGES, outputLanguage).map((lang) => {
               const isSelected = outputLanguage === lang.code;
               return (
                 <TouchableOpacity

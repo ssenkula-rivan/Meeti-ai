@@ -17,6 +17,12 @@ import { queueMeeting } from '../workers/process-meeting';
 import { emailService } from '../services/email';
 import { StorageService } from '../services/storage';
 import { getUsageService } from '../services/usage';
+import {
+  AUTO_DETECT,
+  isNotesLanguage,
+  isSupportedLanguage,
+  normalizeLanguageCode,
+} from '../services/languages';
 
 const router = Router();
 const db: Queryable = new Database(config.database);
@@ -29,11 +35,27 @@ router.use(authenticate);
 
 const LINK_BASED_PLATFORMS = ['google-meet', 'zoom', 'microsoft-teams', 'webex'] as const;
 
-const createMeetingSchema = z.object({
+const sourceLanguageField = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .refine(isSupportedLanguage, 'Choose a supported meeting language')
+  .transform((value) => normalizeLanguageCode(value)!);
+
+const outputLanguageField = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .refine(isNotesLanguage, 'Choose a supported notes language')
+  .transform((value) => normalizeLanguageCode(value)!);
+
+export const createMeetingSchema = z.object({
   title: z.string().min(1, 'Title is required'),
   meetingType: z.string().optional(),
-  sourceLanguage: z.string().trim().max(10).optional(),
-  outputLanguage: z.string().optional(),
+  sourceLanguage: sourceLanguageField.optional(),
+  outputLanguage: outputLanguageField.optional(),
   platform: z.enum(['in-person', 'phone', 'whatsapp', 'telegram', 'other', ...LINK_BASED_PLATFORMS]).optional(),
   meetingLink: z.string().trim().url('Enter a valid meeting link').optional().or(z.literal('')),
 }).refine(
@@ -47,7 +69,7 @@ const createMeetingSchema = z.object({
 const updateMeetingSchema = z.object({
   title: z.string().optional(),
   meetingType: z.string().optional(),
-  outputLanguage: z.string().optional(),
+  outputLanguage: outputLanguageField.optional(),
   platform: z.enum(['in-person', 'phone', 'whatsapp', 'telegram', 'other', ...LINK_BASED_PLATFORMS]).optional(),
   meetingLink: z.string().trim().url('Enter a valid meeting link').optional().or(z.literal('')),
 });
@@ -64,11 +86,20 @@ router.post(
   async (req: AuthRequest, res, next) => {
   try {
     const data = createMeetingSchema.parse(req.body);
+    let notesLanguage = data.outputLanguage;
+    if (!notesLanguage || notesLanguage === AUTO_DETECT) {
+      const profile = await db.queryOne<{ output_language?: string }>(
+        'SELECT output_language FROM profiles WHERE user_id = $1',
+        [req.userId],
+      );
+      const fallback = normalizeLanguageCode(profile?.output_language);
+      notesLanguage = fallback && fallback !== AUTO_DETECT ? fallback : undefined;
+    }
     const meeting = await meetingRepo.create(req.userId!, {
       title: data.title,
       meeting_type: data.meetingType,
-      source_language: data.sourceLanguage && data.sourceLanguage !== 'auto' ? data.sourceLanguage : undefined,
-      output_language: data.outputLanguage,
+      source_language: data.sourceLanguage && data.sourceLanguage !== AUTO_DETECT ? data.sourceLanguage : undefined,
+      output_language: notesLanguage,
       metadata: data.platform
         ? { platform: data.platform, meeting_link: data.meetingLink?.trim() || null }
         : undefined,
@@ -366,7 +397,11 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
       throw new AppError(403, 'Access denied');
     }
 
-    const targetLanguage = req.body.targetLanguage || 'en';
+    const requestedTarget = normalizeLanguageCode(req.body.targetLanguage) || 'en';
+    if (requestedTarget === AUTO_DETECT || !isNotesLanguage(requestedTarget)) {
+      throw new AppError(400, 'Choose a supported language to translate into');
+    }
+    const targetLanguage = requestedTarget;
     const { translateSegments, translateDecisions, translateActionItems } = req.body;
 
     const { AnalysisService } = await import('../services/analysis');

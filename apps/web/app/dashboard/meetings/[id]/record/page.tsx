@@ -4,19 +4,16 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { meetingsApi, getAuthToken} from '@/lib/api';
 import { Icon } from '@/components/dashboard';
+import { AUTO_DETECT, RECORDER_LANGUAGES, normalizeLanguageCode } from '@/lib/languages';
 
-type LangOption = { code: string; label: string; beta?: boolean; whisperCode?: string };
-const LANGUAGE_OPTIONS: LangOption[] = [
-  { code: 'auto', label: 'Auto-detect (default)' },
-  { code: 'en', label: 'English', whisperCode: 'english' },
-  { code: 'sw', label: 'Swahili', whisperCode: 'swahili' },
-  { code: 'lg', label: 'Luganda', beta: true },
-  { code: 'nyn', label: 'Runyankole', beta: true },
-  { code: 'cgg', label: 'Rukiga', beta: true },
-  { code: 'teo', label: 'Ateso', beta: true },
-  { code: 'luo', label: 'Luo', beta: true },
-  { code: 'ach', label: 'Acholi', beta: true },
-];
+type LangOption = { code: string; label: string; beta?: boolean; stt: boolean; note?: string };
+const LANGUAGE_OPTIONS: LangOption[] = RECORDER_LANGUAGES.map((lang) => ({
+  code: lang.code,
+  label: lang.label,
+  beta: lang.code !== AUTO_DETECT && lang.status === 'beta',
+  stt: lang.stt,
+  note: lang.note,
+}));
 
 type Screen = 'consent' | 'recording' | 'review';
 
@@ -79,7 +76,7 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
       setMeeting(res.data);
       setMeetingTitle(res.data.title || 'Meeting');
       setReviewTitle(res.data.title || '');
-      const sl = (res.data as any).source_language;
+      const sl = normalizeLanguageCode((res.data as any).source_language);
       if (sl && LANGUAGE_OPTIONS.some((o) => o.code === sl)) setSourceLanguage(sl);
       setIsNewRecording(res.data.status === 'draft' && !res.data.audio_url);
       setLoading(false);
@@ -206,8 +203,7 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
       const formData = new FormData();
       formData.append('audio', blob, 'meeting-audio.webm');
       formData.append('chunkIndex', '0');
-      const chosen = LANGUAGE_OPTIONS.find((o) => o.code === sourceLanguage);
-      formData.append('language', chosen?.whisperCode || 'auto');
+      formData.append('language', chosenLanguage?.code || AUTO_DETECT);
 
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
       const token = getAuthToken() || '';
@@ -264,6 +260,7 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
   };
 
   const minutesLabel = Math.max(1, Math.round(duration / 60));
+  const chosenLanguage = LANGUAGE_OPTIONS.find((o) => o.code === sourceLanguage);
 
   if (loading) {
     return (
@@ -349,11 +346,14 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
                       <option key={o.code} value={o.code}>{o.label}{o.beta ? ' — Beta' : ''}</option>
                     ))}
                   </select>
-                  {LANGUAGE_OPTIONS.find((o) => o.code === sourceLanguage)?.beta && (
+                  {chosenLanguage?.beta && (
                     <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                      <strong>Beta language.</strong> Accuracy may be limited and it falls back to automatic
-                      detection. Always review the transcript before relying on it.
+                      <strong>Beta language.</strong> Accuracy may be limited. Always review the transcript
+                      before relying on it.
                     </div>
+                  )}
+                  {chosenLanguage && !chosenLanguage.stt && chosenLanguage.note && (
+                    <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{chosenLanguage.note}</p>
                   )}
                 </div>
 
@@ -590,7 +590,7 @@ export default function RecordMeetingPage({ params }: { params: { id: string } }
                   <DetailRow label="Duration" value={formatDuration(duration)} />
                   <DetailRow label="Size" value={`${(blob.size / 1048576).toFixed(1)} MB`} />
                   <DetailRow label="Format" value="WebM audio" />
-                  <DetailRow label="Spoken" value={LANGUAGE_OPTIONS.find((o) => o.code === sourceLanguage)?.label || 'Auto-detect'} />
+                  <DetailRow label="Spoken" value={chosenLanguage?.label || 'Auto-detect'} />
                 </dl>
               </div>
             )}

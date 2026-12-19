@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meeti-static-v1';
+const CACHE_NAME = 'meeti-static-v2';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/icon-192.png',
@@ -57,16 +57,6 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(request)),
-    );
+    event.respondWith(fetch(request));
   }
 });

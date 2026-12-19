@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { meetingsApi } from '@/lib/api';
-import { Icon } from '@/components/dashboard';
-import { SUPPORTED_LANGUAGES, AUTO_DETECT } from '@/lib/languages';
+import { Icon, useDashboardProfile } from '@/components/dashboard';
+import { AUTO_DETECT, OUTPUT_LANGUAGES, RECORDER_LANGUAGES, normalizeLanguageCode, withSelected } from '@/lib/languages';
 
 type PlatformOption = {
   value: string;
@@ -36,13 +36,7 @@ const MEETING_TYPES = [
   { value: 'personal', label: 'Personal notes' },
 ];
 
-const OUTPUT_LANGUAGES = [
-  { value: 'en', label: 'English' },
-  { value: 'sw', label: 'Swahili' },
-  { value: 'lg', label: 'Luganda' },
-  { value: 'fr', label: 'French' },
-  { value: 'es', label: 'Spanish' },
-];
+const SPEAKABLE_LANGUAGES = RECORDER_LANGUAGES.filter((l) => l.code !== AUTO_DETECT);
 
 const fieldClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
@@ -50,16 +44,24 @@ const labelClass = 'mb-1.5 block text-sm font-medium text-slate-700 dark:text-sl
 
 export default function NewMeetingPage() {
   const router = useRouter();
+  const account = useDashboardProfile();
   const [title, setTitle] = useState('');
   const [meetingType, setMeetingType] = useState('business');
   const [sourceLanguage, setSourceLanguage] = useState(AUTO_DETECT);
-  const [outputLanguage, setOutputLanguage] = useState('en');
+  const [outputLanguage, setOutputLanguage] = useState('');
   const [platform, setPlatform] = useState('in-person');
   const [meetingLink, setMeetingLink] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (outputLanguage) return;
+    const preferred = normalizeLanguageCode(account?.profile?.output_language);
+    if (preferred && preferred !== AUTO_DETECT) setOutputLanguage(preferred);
+  }, [account, outputLanguage]);
+
   const selectedPlatform = PLATFORMS.find((p) => p.value === platform) ?? PLATFORMS[0];
+  const notesOptions = withSelected(OUTPUT_LANGUAGES, outputLanguage);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,7 +83,7 @@ export default function NewMeetingPage() {
         title: title.trim(),
         meetingType,
         sourceLanguage,
-        outputLanguage,
+        outputLanguage: outputLanguage || undefined,
         platform,
         meetingLink: selectedPlatform.requiresLink ? meetingLink.trim() : undefined,
       });
@@ -202,7 +204,7 @@ export default function NewMeetingPage() {
                       className={fieldClass}
                     >
                       <option value={AUTO_DETECT}>Auto-detect</option>
-                      {SUPPORTED_LANGUAGES.map((l) => (
+                      {SPEAKABLE_LANGUAGES.map((l) => (
                         <option key={l.code} value={l.code}>
                           {l.label}{l.status === 'beta' ? ' (beta)' : ''}
                         </option>
@@ -217,12 +219,12 @@ export default function NewMeetingPage() {
                     <label htmlFor="outputLanguage" className={labelClass}>Notes language</label>
                     <select
                       id="outputLanguage"
-                      value={outputLanguage}
+                      value={outputLanguage || 'en'}
                       onChange={(e) => setOutputLanguage(e.target.value)}
                       className={fieldClass}
                     >
-                      {OUTPUT_LANGUAGES.map((l) => (
-                        <option key={l.value} value={l.value}>{l.label}</option>
+                      {notesOptions.map((l) => (
+                        <option key={l.code} value={l.code}>{l.label}</option>
                       ))}
                     </select>
                     <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">

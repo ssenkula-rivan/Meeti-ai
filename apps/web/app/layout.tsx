@@ -2,9 +2,18 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme';
 import { AppInstallPrompt } from '@/components/app-install';
+import DocumentRoot from '@/components/document-root';
+import { AUTO_DETECT, LANGUAGES } from '@/lib/languages';
+import { LANGUAGE_STORAGE_KEY } from '@/lib/document-language';
 
 const themeInitScript = `
-(function(){try{var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='light';}var r=document.documentElement;r.classList.toggle('dark',t==='dark');}catch(e){document.documentElement.classList.remove('dark');}})();
+(function(){var r=document.documentElement;r.classList.add('js');try{var p=location.pathname;var app=false;var a=['/dashboard','/onboarding','/permissions'];for(var i=0;i<a.length;i++){if(p===a[i]||p.indexOf(a[i]+'/')===0){app=true;break;}}var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='light';}r.classList.toggle('dark',t==='dark'&&!app);}catch(e){r.classList.remove('dark');}})();
+`;
+
+const INTERFACE_CODES = LANGUAGES.map((lang) => lang.code).filter((code) => code !== AUTO_DETECT);
+
+const langInitScript = `
+(function(){try{var l=localStorage.getItem(${JSON.stringify(LANGUAGE_STORAGE_KEY)});var ok=${JSON.stringify(INTERFACE_CODES)};if(l&&ok.indexOf(l)>-1){document.documentElement.setAttribute('lang',l);}}catch(e){}})();
 `;
 
 const pwaInitScript = `
@@ -91,19 +100,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <head>
-        <meta name="mobile-web-app-capable" content="yes" />
-        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
-        <script dangerouslySetInnerHTML={{ __html: pwaInitScript }} />
-      </head>
-      <body className="font-sans antialiased bg-background text-foreground">
-        <ThemeProvider>
-          {children}
-          <AppInstallPrompt />
-        </ThemeProvider>
-      </body>
-    </html>
+    <DocumentRoot
+      themeInitScript={themeInitScript}
+      langInitScript={langInitScript}
+      pwaInitScript={pwaInitScript}
+    >
+      <ThemeProvider>
+        {children}
+        <AppInstallPrompt />
+      </ThemeProvider>
+    </DocumentRoot>
   );
 }
 

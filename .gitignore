@@ -3,6 +3,8 @@ dist
 .next
 apps/web/next-env.d.ts
 .open-next
+# Hash-named bundle output of the `motion` package; not referenced by source.
+framer-animations/
 .wrangler
 .turbo
 .env
