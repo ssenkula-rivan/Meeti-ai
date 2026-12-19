@@ -1,4 +1,4 @@
-.PHONY: setup dev build test clean
+.PHONY: setup dev build test clean db-migrate db-migrate-dev db-reset
 
 setup:
 	npm install
@@ -15,6 +15,12 @@ build:
 
 test:
 	npm run test
+
+db-migrate:
+	bash scripts/db-migrate.sh
+
+db-migrate-dev:
+	COMPOSE_FILE=docker-compose.yml bash scripts/db-migrate.sh
 
 db-reset:
 	docker-compose down -v

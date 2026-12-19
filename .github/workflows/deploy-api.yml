@@ -40,7 +40,8 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::API auto-deploy skipped. API_SSH_HOST, API_SSH_USER and API_SSH_KEY are not all set, so the EC2 target is unconfigured. Add the secrets to enable deploys; the pipeline stays green until then."
+            echo "::error::No API target is configured. API_SSH_HOST, API_SSH_USER and API_SSH_KEY are not all present in the production environment, so this commit cannot reach the server. Set them with: gh secret set API_SSH_HOST --env production (and the other two). Failing here instead of skipping, because a green run that deployed nothing reads as shipped code."
+            exit 1
           fi
 
   deploy:
@@ -80,7 +81,7 @@ jobs:
           source: meeti-dist.tgz
           target: /tmp
 
-      - name: Update source, extract dist, rebuild container, smoke test
+      - name: Update source, migrate schema, extract dist, rebuild container, smoke test
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.API_SSH_HOST }}
@@ -95,6 +96,7 @@ jobs:
             git fetch --all --prune
             git reset --hard origin/master
             tar -xzf /tmp/meeti-dist.tgz
+            bash scripts/db-migrate.sh
             GIT_COMMIT="$(git rev-parse HEAD)"
             APP_VERSION="$(node -p "require('./package.json').version" 2>/dev/null || echo unknown)"
             export GIT_COMMIT APP_VERSION
@@ -110,6 +112,11 @@ jobs:
               echo "::error::Container still reports $RUNNING_COMMIT but $GIT_COMMIT was deployed - the rebuild did not pick up the new dist"
               exit 1
             fi
+            if ! curl -fsS 'http://localhost:3000/auth/reset-password?token=deploy-smoke-probe' | grep -q '"valid":false'; then
+              echo "::error::GET /auth/reset-password did not answer {\"valid\":false}; the recovery routes or the verification_tokens table are not live"
+              exit 1
+            fi
+            echo "recovery route smoke test ok"
 
       - name: Record deployed version
         run: |
