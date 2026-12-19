@@ -96,6 +96,34 @@ gh secret set API_SSH_USER --env production     # ubuntu
 gh secret set API_SSH_KEY  --env production     # private key text, not a path
 ```
 
+Mail and SMS credentials are supplied the same way and never touch git:
+
+```
+gh secret set SMTP_HOST --env production        # smtp.zoho.com
+gh secret set SMTP_PORT --env production        # 465
+gh secret set SMTP_SECURE --env production      # true
+gh secret set SMTP_USER --env production        # alerts@meeti.org.uk
+gh secret set SMTP_PASSWORD --env production    # app password
+gh secret set MAIL_FROM --env production        # Meeti <alerts@meeti.org.uk>
+gh secret set TWILIO_ACCOUNT_SID --env production
+gh secret set TWILIO_AUTH_TOKEN --env production
+gh secret set TWILIO_FROM_NUMBER --env production
+```
+
+The deploy stages whatever of those keys are non-empty into `delivery.env`,
+scp's it to `/tmp`, and merges it line by line into `apps/api/.env` on the box
+before the container is rebuilt, replacing only the keys it carries and
+leaving `JWT_SECRET`, `APP_ENCRYPTION_KEY` and the rest alone. It then reads
+`GET /health` and fails if `SMTP_HOST` was supplied while
+`capabilities.mail` is still false. `capabilities` is booleans only, so the
+same endpoint proves delivery is wired without exposing any credential.
+
+Once the secrets exist, deploy the current master without another commit:
+
+```
+gh workflow run deploy-api.yml --ref master
+```
+
 Without SSH access, the equivalent manual update is: rebuild dist locally
 (`npm run build -w @meeti/database && npm run build -w @meeti/api`), rsync
 `apps/api/dist`, `packages/database/dist` and this repo's `scripts/` +

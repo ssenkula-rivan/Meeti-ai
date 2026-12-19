@@ -71,6 +71,46 @@ jobs:
       - name: Bundle compiled dist
         run: tar -czf meeti-dist.tgz apps/api/dist packages/database/dist
 
+      - name: Stage the delivery credentials
+        id: delivery
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+        run: |
+          : > delivery.env
+          for key in SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_PASSWORD MAIL_FROM TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER; do
+            value="${!key:-}"
+            if [ -n "$value" ]; then
+              printf '%s=%s\n' "$key" "$value" >> delivery.env
+            fi
+          done
+          if [ -s delivery.env ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            cut -d= -f1 delivery.env | tr '\n' ' '
+            echo ""
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No SMTP_* or TWILIO_* secrets in the production environment, so verification and reset mail cannot be sent yet."
+          fi
+
+      - name: Upload delivery credentials
+        if: steps.delivery.outputs.present == 'true'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.API_SSH_HOST }}
+          username: ${{ secrets.API_SSH_USER }}
+          key: ${{ secrets.API_SSH_KEY }}
+          port: ${{ secrets.API_SSH_PORT || 22 }}
+          source: delivery.env
+          target: /tmp
+
       - name: Upload dist bundle to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -96,6 +136,26 @@ jobs:
             git fetch --all --prune
             git reset --hard origin/master
             tar -xzf /tmp/meeti-dist.tgz
+            ENV_FILE="apps/api/.env"
+            mkdir -p apps/api
+            touch "$ENV_FILE"
+            MAIL_LANDED=no
+            if [ -f /tmp/delivery.env ]; then
+              while IFS= read -r line; do
+                key="${line%%=*}"
+                tmp="$(mktemp)"
+                grep -v "^${key}=" "$ENV_FILE" > "$tmp" || true
+                printf '%s\n' "$line" >> "$tmp"
+                mv "$tmp" "$ENV_FILE"
+              done < /tmp/delivery.env
+              if grep -q '^SMTP_HOST=' /tmp/delivery.env; then
+                MAIL_LANDED=yes
+              fi
+              rm -f /tmp/delivery.env
+              echo "delivery credentials merged into $ENV_FILE"
+            else
+              echo "no delivery credentials supplied; $ENV_FILE left untouched"
+            fi
             bash scripts/db-migrate.sh
             GIT_COMMIT="$(git rev-parse HEAD)"
             APP_VERSION="$(node -p "require('./package.json').version" 2>/dev/null || echo unknown)"
@@ -105,6 +165,10 @@ jobs:
             sleep 8
             HEALTH_JSON="$(curl -fsS --retry 5 --retry-delay 3 --retry-connrefused http://localhost:3000/health)"
             echo "$HEALTH_JSON"
+            if [ "$MAIL_LANDED" = "yes" ] && ! printf '%s' "$HEALTH_JSON" | grep -q '"mail":true'; then
+              echo "::error::SMTP_HOST was written to $ENV_FILE but /health still reports mail:false, so the container did not pick up the new env_file"
+              exit 1
+            fi
             RUNNING_COMMIT="$(printf '%s' "$HEALTH_JSON" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')"
             RUNNING_COMMIT="${RUNNING_COMMIT:-unknown}"
             echo "deployed=$GIT_COMMIT running=$RUNNING_COMMIT"
