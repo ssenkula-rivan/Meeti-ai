@@ -80,9 +80,36 @@ hourly charge once allocated).
 
 ## Updating the deployment
 
-Rebuild dist locally, rsync to the server, then
-docker compose -f docker-compose.prod.yml up -d --build. Named volumes (pgdata,
-uploads) persist data across rebuilds.
+Pushing to `master` runs `Deploy API (AWS EC2)`, which builds dist on a
+GitHub runner, scp's `meeti-dist.tgz` to the box, and over SSH runs
+`git fetch --all --prune && git reset --hard origin/master`,
+`bash scripts/db-migrate.sh`, then
+`docker compose -f docker-compose.prod.yml up -d --build api`, and finally
+asserts `GET localhost:3000/health` and that
+`GET /auth/reset-password?token=deploy-smoke-probe` answers `{"valid":false}`.
+That job needs three secrets in the `production` environment and fails loudly
+without them:
+
+```
+gh secret set API_SSH_HOST --env production     # 44.214.64.190
+gh secret set API_SSH_USER --env production     # ubuntu
+gh secret set API_SSH_KEY  --env production     # private key text, not a path
+```
+
+Without SSH access, the equivalent manual update is: rebuild dist locally
+(`npm run build -w @meeti/database && npm run build -w @meeti/api`), rsync
+`apps/api/dist`, `packages/database/dist` and this repo's `scripts/` +
+`packages/database/migrations/` to the server, then on the server run
+`git reset --hard origin/master`, `bash scripts/db-migrate.sh` and
+`docker compose -f docker-compose.prod.yml up -d --build api`. Named volumes
+(pgdata, uploads) persist data across rebuilds.
+
+`scripts/db-migrate.sh` applies `packages/database/migrations/*.sql` in name
+order through a `schema_migrations` ledger table, skipping files it has
+already recorded and aborting on the first error (`psql --single-transaction
+-v ON_ERROR_STOP=1`). It is idempotent, so re-running it is always safe. Run
+it before the container rebuild, because the new API code reads the
+`verification_tokens` table.
 
 ## Caveats
 
