@@ -40,6 +40,14 @@ jobs:
       - name: Type-check, build and test
         run: npm run build && npm test
 
+      - name: Reject routes the worker cannot bundle
+        run: |
+          if grep -rnE "runtime *= *'edge'" apps/web/app || grep -rnE 'runtime *= *"edge"' apps/web/app; then
+            echo "::error::An app route pins itself to the edge runtime. OpenNext cannot fold it into the single worker, so the bundle step would fail after a green build. Drop the export and let the worker own the runtime."
+            exit 1
+          fi
+          echo "no edge-runtime routes in apps/web/app"
+
       - name: Build OpenNext bundle
         working-directory: apps/web
         run: npx opennextjs-cloudflare build
