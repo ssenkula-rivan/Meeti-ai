@@ -170,6 +170,27 @@ jobs:
               echo "::error::SMTP_HOST was written to $ENV_FILE but /health still reports mail:false, so the container did not pick up the new env_file"
               exit 1
             fi
+            if [ "$MAIL_LANDED" = "yes" ]; then
+              echo "Verifying that the provider accepts the deployed SMTP credentials..."
+              if ! docker exec ai-meeting-api-1 node -e "
+            const { config } = require('/repo/apps/api/dist/config.js');
+            const nodemailer = require('nodemailer');
+            const transport = nodemailer.createTransport({
+              host: config.mail.host,
+              port: config.mail.port,
+              secure: config.mail.secure,
+              auth: { user: config.mail.user, pass: config.mail.password },
+            });
+            transport
+              .verify()
+              .then(() => { console.log('smtp_login=ok'); process.exit(0); })
+              .catch((error) => { console.error('smtp_login=failed ' + (error.response || error.message)); process.exit(1); });
+            " </dev/null; then
+                echo "::error::SMTP credentials were deployed but the provider rejected the login, so verification and reset mail are still not deliverable"
+                exit 1
+              fi
+              echo "smtp login verified against the live provider"
+            fi
             RUNNING_COMMIT="$(printf '%s' "$HEALTH_JSON" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')"
             RUNNING_COMMIT="${RUNNING_COMMIT:-unknown}"
             echo "deployed=$GIT_COMMIT running=$RUNNING_COMMIT"
