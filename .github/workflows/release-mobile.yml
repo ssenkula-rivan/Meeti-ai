@@ -35,7 +35,7 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Mobile OTA skipped. EXPO_TOKEN is not set, so EAS publishing is unavailable. Add the secret to enable it."
+            echo "::warning::No mobile update was published. EXPO_TOKEN is not set, so the OTA and native jobs are skipped; a green run here means nothing shipped. Add the secret with: gh secret set EXPO_TOKEN --env production"
           fi
 
   ota:
