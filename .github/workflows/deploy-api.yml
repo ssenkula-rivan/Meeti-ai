@@ -27,6 +27,7 @@ jobs:
   config:
     name: Check deploy configuration
     runs-on: ubuntu-latest
+    environment: production
     outputs:
       configured: ${{ steps.probe.outputs.configured }}
     steps:
