@@ -204,6 +204,37 @@ jobs:
               exit 1
             fi
             echo "recovery route smoke test ok"
+            BILLING_STATE="$(printf '%s' "$HEALTH_JSON" | sed -n 's/.*"billing":\([a-z]*\).*/\1/p')"
+            if [ -z "$BILLING_STATE" ]; then
+              echo "::error::/health reports no billing capability, so the Stripe code is not in the deployed dist"
+              exit 1
+            fi
+            WEBHOOK_CODE="$(curl -s -o /tmp/billing-webhook-probe -w '%{http_code}' -X POST http://localhost:3000/billing/stripe/webhook -H 'Content-Type: application/json' -H 'Stripe-Signature: t=1,v1=deploy-smoke-probe' -d '{"id":"evt_deploy_smoke","type":"ping","data":{"object":{}}}')"
+            WEBHOOK_BODY="$(head -c 200 /tmp/billing-webhook-probe)"
+            rm -f /tmp/billing-webhook-probe
+            echo "billing_capability=$BILLING_STATE webhook_probe=$WEBHOOK_CODE body=$WEBHOOK_BODY"
+            if [ "$WEBHOOK_CODE" = "404" ]; then
+              echo "::error::POST /billing/stripe/webhook is not routed; express.json() would also have consumed the raw body Stripe must verify"
+              exit 1
+            fi
+            if [ "$BILLING_STATE" = "false" ] && [ "$WEBHOOK_CODE" != "503" ]; then
+              echo "::error::billing is unconfigured but POST /billing/stripe/webhook answered $WEBHOOK_CODE instead of 503, so the gating is not what the code ships"
+              exit 1
+            fi
+            if [ "$BILLING_STATE" = "true" ] && [ "$WEBHOOK_CODE" != "400" ]; then
+              echo "::error::billing is configured but POST /billing/stripe/webhook answered $WEBHOOK_CODE instead of 400, so a bad signature is not being rejected before any database work"
+              exit 1
+            fi
+            CHECKOUT_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3000/billing/checkout -H 'Content-Type: application/json' -d '{}')"
+            if [ "$CHECKOUT_CODE" != "401" ]; then
+              echo "::error::POST /billing/checkout answered $CHECKOUT_CODE instead of 401, so checkout is not authentication gated"
+              exit 1
+            fi
+            if [ "$BILLING_STATE" = "true" ]; then
+              echo "stripe checkout, portal and webhooks are live and the webhook verifies signatures"
+            else
+              echo "stripe routes are live but dormant: set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in $ENV_FILE to activate checkout"
+            fi
 
       - name: Record deployed version
         run: |
