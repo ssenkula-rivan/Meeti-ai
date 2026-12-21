@@ -109,6 +109,20 @@ function describeActivity(entry: MeetingActivity): ActivityCopy {
         category: 'recording',
         icon: 'PlaySolid',
       };
+    case 'recording.uploaded': {
+      const size = Number(meta.bytes);
+      const bits = joinBits([
+        meta.filename ? String(meta.filename) : false,
+        Number.isFinite(size) && size > 0 ? `${(size / 1048576).toFixed(1)} MB` : false,
+      ]);
+      return {
+        title: `${actor} uploaded the recording`,
+        detail: bits ? `${bits}. Saved to your workspace.` : 'A recording file was uploaded.',
+        tag: 'Recording',
+        category: 'recording',
+        icon: 'Upload',
+      };
+    }
     case 'recording.stopped':
       return {
         title: `${actor} ended the recording`,
@@ -133,7 +147,7 @@ function describeActivity(entry: MeetingActivity): ActivityCopy {
         detail: 'Queued for transcription and analysis.',
         tag: 'Processing',
         category: 'processing',
-        icon: 'Upload',
+        icon: 'List',
       };
     case 'processing.started':
       return {

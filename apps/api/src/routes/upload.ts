@@ -9,11 +9,14 @@ import {
   Database,
   Queryable,
   MeetingRepository,
+  AuditLogRepository,
+  IAuditLogStore,
   IMeetingReader,
   IAudioRecordingStore,
 } from '@meeti/database';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
+import { contextFromRequest, createMeetingAuditRecorder } from '../services/audit';
 import { queueMeeting } from '../workers/process-meeting';
 import { getUsageService } from '../services/usage';
 import { recordingConsentRequired, consentMissing } from '../services/consent';
@@ -25,6 +28,7 @@ const storage: PresignedUploadSigner & AudioChunkUploader = new StorageService()
 const db: Queryable = new Database(config.database);
 const usage = getUsageService(db);
 const meetingStore: IMeetingReader & IAudioRecordingStore = new MeetingRepository(db);
+const auditStore: IAuditLogStore = new AuditLogRepository(db);
 
 const upload = multer.default({
   dest: 'uploads/temp/',
@@ -201,6 +205,11 @@ async function handleFullUpload(req: AuthRequest, res: any, next: any) {
     }
 
     await usage.assertCanProcessRecording(req.userId!, 0);
+
+    await createMeetingAuditRecorder(auditStore, meetingId, contextFromRequest(req)).record('recording.uploaded', {
+      filename: req.file.originalname,
+      bytes: req.file.size,
+    });
 
     await queueMeeting(meetingId);
 
