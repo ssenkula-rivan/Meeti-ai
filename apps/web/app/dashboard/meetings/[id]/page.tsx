@@ -111,9 +111,14 @@ function describeActivity(entry: MeetingActivity): ActivityCopy {
       };
     case 'recording.uploaded': {
       const size = Number(meta.bytes);
+      const sizeLabel = Number.isFinite(size) && size > 0
+        ? size >= 1048576
+          ? `${(size / 1048576).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(size / 1024))} KB`
+        : false;
       const bits = joinBits([
         meta.filename ? String(meta.filename) : false,
-        Number.isFinite(size) && size > 0 ? `${(size / 1048576).toFixed(1)} MB` : false,
+        sizeLabel,
       ]);
       return {
         title: `${actor} uploaded the recording`,
@@ -176,7 +181,9 @@ function describeActivity(entry: MeetingActivity): ActivityCopy {
     case 'processing.failed':
       return {
         title: 'iMeet AI could not finish processing',
-        detail: meta.reason ? `${meta.reason}. Retry from the Summary tab.` : 'Retry from the Summary tab.',
+        detail: meta.reason
+          ? `${String(meta.reason).replace(/[.\s]+$/, '')}. Retry from the Summary tab.`
+          : 'Retry from the Summary tab.',
         tag: 'Processing',
         category: 'processing',
         icon: 'Help',
