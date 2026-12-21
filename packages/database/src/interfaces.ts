@@ -11,6 +11,8 @@ import {
   MeetingSummary,
   MeetingDecision,
   MeetingQuestion,
+  AuditLog,
+  AuditLogWithActor,
   VerificationToken,
   VerificationPurpose,
 } from './types';
@@ -103,6 +105,22 @@ export interface IMeetingQuestionStore {
   ): Promise<MeetingQuestion>;
   getQuestionsByMeeting(meetingId: string): Promise<MeetingQuestion[]>;
   answerQuestion(id: string, answer: string, userId: string): Promise<MeetingQuestion | null>;
+}
+
+export interface AuditEntryInput {
+  action: string;
+  userId?: string;
+  organizationId?: string;
+  resourceType?: string;
+  resourceId?: string;
+  ipAddress?: string;
+  userAgent?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface IAuditLogStore {
+  record(entry: AuditEntryInput): Promise<AuditLog | null>;
+  listByResource(resourceType: string, resourceId: string, limit?: number): Promise<AuditLogWithActor[]>;
 }
 
 export interface IMeetingInsightsReader {

@@ -16,13 +16,14 @@ import {
   type MeetingSummary,
   type MeetingDecision,
   type MeetingQuestion,
+  type MeetingActivity,
   type TranscriptSegment,
   type Speaker,
 } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 import { AUTO_DETECT, TRANSLATION_LANGUAGES, languageLabel, normalizeLanguageCode, suggestTranslationLanguage } from '@/lib/languages';
 
-type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'questions' | 'risks' | 'followups' | 'files';
+type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'questions' | 'risks' | 'followups' | 'files' | 'activity';
 
 const TYPE_LABELS: Record<string, string> = {
   business: 'Business meeting',
@@ -81,6 +82,131 @@ function firstSentence(text?: string) {
   return head.length > 110 ? `${head.slice(0, 107).trimEnd()}…` : head;
 }
 
+type ActivityCategory = 'recording' | 'processing' | 'change' | 'share';
+
+interface ActivityCopy {
+  title: string;
+  detail: string;
+  tag: string;
+  category: ActivityCategory;
+  icon: keyof typeof Icon;
+}
+
+function joinBits(bits: Array<string | false | undefined>) {
+  return bits.filter(Boolean).join(' · ');
+}
+
+function describeActivity(entry: MeetingActivity): ActivityCopy {
+  const meta = (entry.metadata || {}) as Record<string, any>;
+  const actor = entry.actor_name && entry.actor_name.trim() ? entry.actor_name.trim() : 'A collaborator';
+
+  switch (entry.action) {
+    case 'recording.started':
+      return {
+        title: `${actor} started the recording`,
+        detail: meta.title ? `Capturing "${meta.title}".` : 'Audio capture is on.',
+        tag: 'Recording',
+        category: 'recording',
+        icon: 'PlaySolid',
+      };
+    case 'recording.stopped':
+      return {
+        title: `${actor} ended the recording`,
+        detail: meta.duration_seconds ? `${longClock(meta.duration_seconds)} captured.` : 'Recording closed.',
+        tag: 'Recording',
+        category: 'recording',
+        icon: 'Clock',
+      };
+    case 'meeting.updated':
+      return {
+        title: `${actor} edited the meeting details`,
+        detail: Array.isArray(meta.fields) && meta.fields.length
+          ? `Changed ${meta.fields.join(', ').replace(/_/g, ' ')}.`
+          : 'Meeting details changed.',
+        tag: 'Edit',
+        category: 'change',
+        icon: 'Sliders',
+      };
+    case 'processing.queued':
+      return {
+        title: `${actor} asked for the notes to be rebuilt`,
+        detail: 'Queued for transcription and analysis.',
+        tag: 'Processing',
+        category: 'processing',
+        icon: 'Upload',
+      };
+    case 'processing.started':
+      return {
+        title: 'iMeet AI started transcription and analysis',
+        detail: 'Speech-to-text and analysis are running. The original recording is preserved.',
+        tag: 'Processing',
+        category: 'processing',
+        icon: 'Sparkles',
+      };
+    case 'processing.completed': {
+      const bits = joinBits([
+        meta.passages ? `${meta.passages} transcript passages` : false,
+        meta.speakers ? `${meta.speakers} speakers identified` : false,
+        meta.decisions ? `${meta.decisions} decisions` : false,
+        meta.questions ? `${meta.questions} open questions` : false,
+        meta.action_items ? `${meta.action_items} action items` : false,
+      ]);
+      return {
+        title: 'iMeet AI finished processing the recording',
+        detail: bits ? `${bits}. Notes ready for review.` : 'Notes ready for review.',
+        tag: 'Processing',
+        category: 'processing',
+        icon: 'Sparkles',
+      };
+    }
+    case 'processing.failed':
+      return {
+        title: 'iMeet AI could not finish processing',
+        detail: meta.reason ? `${meta.reason}. Retry from the Summary tab.` : 'Retry from the Summary tab.',
+        tag: 'Processing',
+        category: 'processing',
+        icon: 'Help',
+      };
+    case 'notes.translated':
+      return {
+        title: `${actor} translated the notes`,
+        detail: joinBits([
+          meta.target_language ? languageLabel(meta.target_language) : false,
+          meta.segments ? `${meta.segments} passages` : false,
+        ]) || 'Notes rewritten in the chosen language.',
+        tag: 'Edit',
+        category: 'change',
+        icon: 'Tag',
+      };
+    case 'recap.sent':
+      return {
+        title: `${actor} sent the recap`,
+        detail: meta.recipients
+          ? `${meta.recipients} recipient${meta.recipients === 1 ? '' : 's'} emailed.`
+          : 'Recap emailed.',
+        tag: 'Share',
+        category: 'share',
+        icon: 'Share',
+      };
+    case 'meeting.deleted':
+      return {
+        title: `${actor} deleted the meeting`,
+        detail: meta.title ? `"${meta.title}" removed.` : 'Meeting removed.',
+        tag: 'Edit',
+        category: 'change',
+        icon: 'Trash',
+      };
+    default:
+      return {
+        title: `${actor} ${entry.action.replace(/[._]/g, ' ')}`,
+        detail: '',
+        tag: 'Activity',
+        category: 'change',
+        icon: 'List',
+      };
+  }
+}
+
 export default function MeetingDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const [meeting, setMeeting] = useState<Meeting | null>(null);
@@ -95,6 +221,8 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const [answerDraft, setAnswerDraft] = useState('');
   const [questionError, setQuestionError] = useState('');
+  const [activity, setActivity] = useState<MeetingActivity[]>([]);
+  const [activityFilter, setActivityFilter] = useState<'all' | ActivityCategory>('all');
   const [risks, setRisks] = useState<any[]>([]);
   const [followUps, setFollowUps] = useState<any[]>([]);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
@@ -154,7 +282,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const load = async () => {
     try {
       setLoading(true);
-      const [meetingRes, summaryRes, decisionsRes, questionsRes, risksRes, followUpsRes, actionsRes, segmentsRes, speakersRes, noteRes, googleRes, slackRes] = await Promise.all([
+      const [meetingRes, summaryRes, decisionsRes, questionsRes, risksRes, followUpsRes, actionsRes, segmentsRes, speakersRes, noteRes, googleRes, slackRes, activityRes] = await Promise.all([
         meetingsApi.get(params.id),
         meetingsApi.getSummary(params.id).catch(() => ({ data: {} })),
         meetingsApi.getDecisions(params.id).catch(() => ({ data: [] })),
@@ -167,6 +295,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
         notesApi.get(params.id).catch(() => ({ data: {} })),
         integrationsApi.getGoogleStatus().catch(() => ({ data: { connected: false } })),
         slackApi.getStatus().catch(() => ({ data: { connected: false } })),
+        meetingsApi.getActivity(params.id).catch(() => ({ data: [] })),
       ]);
 
       setMeeting(meetingRes.data);
@@ -182,6 +311,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
       setSegments(segmentsRes.data || []);
       setSpeakers(speakersRes.data || []);
       setParticipants((noteRes.data as any)?.participants || []);
+      setActivity(activityRes.data || []);
       setGoogleStatus(googleRes.data);
       setSlackStatus(slackRes.data);
       if ((slackRes.data as any)?.connected) {
@@ -579,6 +709,44 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const visibleQuestions =
     questionFilter === 'open' ? openQuestions : questionFilter === 'answered' ? answeredQuestions : questions;
 
+  const visibleActivity = activity.filter(
+    (entry) => activityFilter === 'all' || describeActivity(entry).category === activityFilter,
+  );
+
+  const activityDays: { label: string; entries: MeetingActivity[] }[] = [];
+  for (const entry of visibleActivity) {
+    const label = new Date(entry.created_at).toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const group = activityDays[activityDays.length - 1];
+    if (group && group.label === label) group.entries.push(entry);
+    else activityDays.push({ label, entries: [entry] });
+  }
+
+  const activityChips: { key: 'all' | ActivityCategory; label: string; count: number }[] = [
+    { key: 'all', label: 'All activity', count: activity.length },
+    { key: 'recording', label: 'Recording', count: activity.filter((e) => describeActivity(e).category === 'recording').length },
+    { key: 'processing', label: 'Processing', count: activity.filter((e) => describeActivity(e).category === 'processing').length },
+    { key: 'change', label: 'Changes', count: activity.filter((e) => describeActivity(e).category === 'change').length },
+    { key: 'share', label: 'Sharing', count: activity.filter((e) => describeActivity(e).category === 'share').length },
+  ];
+
+  const recapEvents = activity.filter((entry) => entry.action === 'recap.sent');
+  const recappedTo = recapEvents.reduce((sum, entry) => sum + (Number(entry.metadata?.recipients) || 0), 0);
+
+  function exportActivity() {
+    const lines = [`# ${meeting?.title || 'Meeting'} · activity`, ''];
+    for (const entry of visibleActivity) {
+      const copy = describeActivity(entry);
+      const when = new Date(entry.created_at).toLocaleString();
+      lines.push(`- ${when} · ${copy.title}${copy.detail ? ` — ${copy.detail}` : ''}`);
+    }
+    download(`${slug}-activity.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+  }
+
   const tabs: { key: TabKey; label: string; count?: number }[] = [
     { key: 'summary', label: 'Summary', count: summary?.summary || summary?.executive_summary ? 1 : 0 },
     { key: 'transcript', label: 'Transcript', count: segments.length },
@@ -588,6 +756,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
     { key: 'risks', label: 'Risks', count: risks.length },
     { key: 'followups', label: 'Follow-ups', count: followUps.length },
     { key: 'files', label: 'Files', count: (meeting.audio_url ? 1 : 0) + (segments.length ? 2 : 0) + 2 },
+    { key: 'activity', label: 'Activity', count: activity.length },
   ];
 
   const startedAt = meeting.started_at || meeting.created_at;
@@ -1382,6 +1551,79 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                 </div>
               </section>
             ) : null}
+
+            {activeTab === 'activity' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-[17px] font-bold text-foreground">Meeting activity</h2>
+                    <p className="mt-1 text-xs text-muted-foreground">From the first recorded moment to the latest note and access change.</p>
+                  </div>
+                  <button
+                    onClick={exportActivity}
+                    disabled={!visibleActivity.length}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-surface-soft disabled:opacity-50"
+                  >
+                    <Icon.Download className="h-3.5 w-3.5" /> Export activity
+                  </button>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {activityChips.map((chip) => (
+                    <button
+                      key={chip.key}
+                      onClick={() => setActivityFilter(chip.key)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold ${activityFilter === chip.key ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                    >
+                      {chip.label}{chip.count ? ` · ${chip.count}` : ''}
+                    </button>
+                  ))}
+                  <span className="ml-auto text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Newest first</span>
+                </div>
+
+                {activityDays.length ? (
+                  <div className="mt-6 space-y-7">
+                    {activityDays.map((day) => (
+                      <div key={day.label}>
+                        <p className="text-xs font-bold text-foreground">{day.label}</p>
+                        <div className="mt-3">
+                          {day.entries.map((entry, index) => {
+                            const copy = describeActivity(entry);
+                            const Glyph = Icon[copy.icon];
+                            const last = index === day.entries.length - 1;
+                            return (
+                              <div key={entry.id} className="relative flex gap-3 pb-5">
+                                {last ? null : <span className="absolute left-4 top-9 h-[calc(100%-2rem)] w-px bg-border" />}
+                                <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                                  <Glyph className="h-4 w-4" />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <p className="text-sm font-semibold leading-snug text-foreground">{copy.title}</p>
+                                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                                      {new Date(entry.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                                    </span>
+                                  </div>
+                                  {copy.detail ? <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{copy.detail}</p> : null}
+                                  <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">{copy.tag}</p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                    <p className="text-xs text-muted-foreground">Beginning of this meeting&apos;s activity</p>
+                  </div>
+                ) : (
+                  <p className="mt-6 text-sm text-muted-foreground">
+                    {activity.length
+                      ? 'No events in this filter.'
+                      : 'Nothing recorded yet. Start or upload a recording and every later change will show up here.'}
+                  </p>
+                )}
+              </section>
+            ) : null}
           </div>
 
           <aside className="space-y-5">
@@ -1442,6 +1684,32 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                 <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
                   <h2 className="flex items-center gap-2 text-[13px] font-bold text-amber-900"><Icon.Help className="h-4 w-4" /> Listen before correcting</h2>
                   <p className="mt-2 text-xs leading-relaxed text-amber-900/90">Background noise and overlapping voices can affect words and speaker attribution. Use the player above to check a passage before editing notes.</p>
+                </section>
+              </>
+            ) : activeTab === 'activity' ? (
+              <>
+                <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
+                  <h2 className="text-[15px] font-bold text-foreground">Current access</h2>
+                  <div className="mt-4 space-y-2 text-xs text-muted-foreground">
+                    <p className="flex items-start gap-2"><Icon.Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" /> Private to you unless you share it.</p>
+                    <p>{participants.length ? `${participants.length} ${participants.length === 1 ? 'person' : 'people'} named in this meeting` : 'No collaborators named yet'}</p>
+                    <p>
+                      {recapEvents.length
+                        ? `${recapEvents.length} recap${recapEvents.length === 1 ? '' : 's'} sent to ${recappedTo} recipient${recappedTo === 1 ? '' : 's'}`
+                        : 'No recap has been sent'}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setShowShareMenu(true)}
+                    className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                  >
+                    Manage meeting access <Icon.ArrowUpRight className="h-3 w-3" />
+                  </button>
+                </section>
+
+                <section className="rounded-2xl bg-nav-active p-5">
+                  <h2 className="flex items-center gap-2 text-[13px] font-bold text-primary"><Icon.Clock className="h-4 w-4" /> A clear record of changes</h2>
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Recording, processing, edits and sharing events stay attached to this meeting. Times shown in your local time.</p>
                 </section>
               </>
             ) : (
