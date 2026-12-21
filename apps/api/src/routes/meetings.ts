@@ -4,6 +4,8 @@ import {
   Database,
   Queryable,
   MeetingRepository,
+  ActionItemRepository,
+  IMeetingQuestionStore,
   IMeetingReader,
   IMeetingWriter,
   IMeetingLifecycle,
@@ -30,6 +32,7 @@ const storage = new StorageService();
 const usage = getUsageService(db);
 const meetingRepo: IMeetingReader & IMeetingWriter & IMeetingLifecycle & IMeetingSearch =
   new MeetingRepository(db);
+const questionRepo: IMeetingQuestionStore = new ActionItemRepository(db);
 
 router.use(authenticate);
 
@@ -296,6 +299,68 @@ router.get('/:id/decisions', async (req: AuthRequest, res, next) => {
     );
 
     res.json(decisions);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/:id/questions', async (req: AuthRequest, res, next) => {
+  try {
+    const meeting = await meetingRepo.findById(req.params.id);
+    if (!meeting) {
+      throw new AppError(404, 'Meeting not found');
+    }
+    if (meeting.user_id !== req.userId) {
+      throw new AppError(403, 'Access denied');
+    }
+
+    res.json(await questionRepo.getQuestionsByMeeting(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/:id/questions', async (req: AuthRequest, res, next) => {
+  try {
+    const meeting = await meetingRepo.findById(req.params.id);
+    if (!meeting) {
+      throw new AppError(404, 'Meeting not found');
+    }
+    if (meeting.user_id !== req.userId) {
+      throw new AppError(403, 'Access denied');
+    }
+
+    const parsed = z
+      .object({
+        question: z.string().trim().min(1).max(500),
+        context: z.string().trim().max(2000).optional(),
+        owner: z.string().trim().max(120).optional(),
+        sourceTimestamp: z.number().finite().min(0).max(86400).optional(),
+      })
+      .parse(req.body);
+
+    const created = await questionRepo.createQuestion(req.params.id, parsed.question, {
+      context: parsed.context,
+      owner: parsed.owner,
+      sourceTimestamp: parsed.sourceTimestamp,
+    });
+
+    res.status(201).json(created);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/questions/:questionId/answer', async (req: AuthRequest, res, next) => {
+  try {
+    const parsed = z.object({ answer: z.string().trim().min(1).max(4000) }).parse(req.body);
+
+    const updated = await questionRepo.answerQuestion(req.params.questionId, parsed.answer, req.userId!);
+    if (!updated) {
+      throw new AppError(404, 'Question not found');
+    }
+
+    res.json(updated);
   } catch (error) {
     next(error);
   }
