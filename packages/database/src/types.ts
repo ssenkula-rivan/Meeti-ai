@@ -144,6 +144,18 @@ export interface MeetingDecision {
   created_at: Date;
 }
 
+export interface MeetingQuestion {
+  id: string;
+  meeting_id: string;
+  question: string;
+  context?: string;
+  owner?: string;
+  answered: boolean;
+  answer?: string;
+  source_timestamp?: number;
+  created_at: Date;
+}
+
 export type VerificationPurpose = 'email' | 'phone' | 'password_reset';
 
 export interface VerificationToken {

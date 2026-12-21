@@ -142,6 +142,18 @@ export interface MeetingDecision {
   created_at?: string;
 }
 
+export interface MeetingQuestion {
+  id: string;
+  meeting_id: string;
+  question: string;
+  context?: string;
+  owner?: string;
+  answered: boolean;
+  answer?: string;
+  source_timestamp?: number;
+  created_at?: string;
+}
+
 export interface TranscriptSegment {
   id: string;
   transcript_id?: string;
@@ -296,6 +308,17 @@ export const meetingsApi = {
 
   getDecisions: (id: string) =>
     api.get<MeetingDecision[]>(`/meetings/${id}/decisions`),
+
+  getQuestions: (id: string) =>
+    api.get<MeetingQuestion[]>(`/meetings/${id}/questions`),
+
+  addQuestion: (
+    id: string,
+    payload: { question: string; context?: string; owner?: string; sourceTimestamp?: number },
+  ) => api.post<MeetingQuestion>(`/meetings/${id}/questions`, payload),
+
+  answerQuestion: (questionId: string, answer: string) =>
+    api.patch<MeetingQuestion>(`/meetings/questions/${questionId}/answer`, { answer }),
 
   getRisks: (id: string) =>
     api.get<any[]>(`/meetings/${id}/risks`),

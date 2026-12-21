@@ -16,7 +16,12 @@ export interface MeetingAnalysis {
     dueDate?: string;
     priority: 'low' | 'medium' | 'high';
   }>;
-  questions: string[];
+  questions: Array<{
+    question: string;
+    context?: string;
+    owner?: string;
+    timestamp?: number;
+  }>;
   risks: string[];
   followUps: string[];
   sentiment: 'positive' | 'neutral' | 'negative';
@@ -37,6 +42,51 @@ export interface TextTranslator {
 }
 
 export interface IAnalysisService extends MeetingAnalyzer, TextTranslator {}
+
+function optionalText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function optionalSeconds(value: unknown): number | undefined {
+  const num = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : undefined;
+}
+
+export function normalizeQuestions(value: unknown): MeetingAnalysis['questions'] {
+  if (!Array.isArray(value)) return [];
+
+  const questions: MeetingAnalysis['questions'] = [];
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const question = optionalText(entry);
+      if (question) questions.push({ question });
+      continue;
+    }
+    if (!entry || typeof entry !== 'object') continue;
+
+    const raw = entry as Record<string, unknown>;
+    const question =
+      optionalText(raw.question) ||
+      optionalText(raw.text) ||
+      optionalText(raw.title);
+    if (!question) continue;
+
+    questions.push({
+      question,
+      context: optionalText(raw.context),
+      owner: optionalText(raw.owner),
+      timestamp: optionalSeconds(raw.timestamp ?? raw.time ?? raw.start_time),
+    });
+  }
+  return questions;
+}
+
+export function normalizeAnalysis(payload: unknown): MeetingAnalysis {
+  const raw = (payload || {}) as Record<string, unknown>;
+  return { ...raw, questions: normalizeQuestions(raw.questions) } as MeetingAnalysis;
+}
 
 export class AnalysisService implements IAnalysisService {
   private openai: OpenAI | null = null;
@@ -64,7 +114,7 @@ export class AnalysisService implements IAnalysisService {
 3. Key topics discussed
 4. Decisions made
 5. Action items with assignees and deadlines
-6. Outstanding questions
+6. Outstanding questions, each with who owns answering it and what is still needed to resolve it
 7. Risks and concerns identified
 8. Follow-up actions needed
 9. Overall sentiment (positive, neutral, negative)
@@ -82,7 +132,7 @@ Respond in JSON format:
   "topics": ["..."],
   "decisions": [{"decision": "...", "timestamp": 123}],
   "actionItems": [{"task": "...", "assignee": "...", "dueDate": "...", "priority": "medium"}],
-  "questions": ["..."],
+  "questions": [{"question": "...", "context": "...", "owner": "...", "timestamp": 123}],
   "risks": ["..."],
   "followUps": ["..."],
   "sentiment": "positive|neutral|negative",
@@ -106,7 +156,7 @@ Respond in JSON format:
 
           const content = response.choices[0].message.content;
           if (content) {
-            return JSON.parse(content);
+            return normalizeAnalysis(JSON.parse(content));
           }
         } catch (err) {
           console.error(`[AI-ALERT] analysis model "${model}" failed:`, err);
@@ -126,7 +176,7 @@ Respond in JSON format:
     const actionItems: MeetingAnalysis['actionItems'] = [];
     const decisions: MeetingAnalysis['decisions'] = [];
     const topics: string[] = [];
-    const questions: string[] = [];
+    const questions: MeetingAnalysis['questions'] = [];
     const risks: string[] = [];
     const followUps: string[] = [];
     const keyPoints: string[] = [];
@@ -140,7 +190,7 @@ Respond in JSON format:
       const lower = sentence.toLowerCase();
 
       if (sentence.endsWith('?')) {
-        questions.push(sentence);
+        questions.push({ question: sentence.replace(/^[A-Z][a-z]+ \d+:\s*/, '') });
       }
 
       if (decisionTriggers.some(t => lower.includes(t))) {

@@ -10,6 +10,7 @@ import {
   ActionItem,
   MeetingSummary,
   MeetingDecision,
+  MeetingQuestion,
   VerificationToken,
   VerificationPurpose,
 } from './types';
@@ -94,6 +95,16 @@ export interface IMeetingDecisionStore {
   getDecisionsByMeeting(meetingId: string): Promise<MeetingDecision[]>;
 }
 
+export interface IMeetingQuestionStore {
+  createQuestion(
+    meetingId: string,
+    question: string,
+    options?: { context?: string; owner?: string; sourceTimestamp?: number }
+  ): Promise<MeetingQuestion>;
+  getQuestionsByMeeting(meetingId: string): Promise<MeetingQuestion[]>;
+  answerQuestion(id: string, answer: string, userId: string): Promise<MeetingQuestion | null>;
+}
+
 export interface IMeetingInsightsReader {
   getRisksByMeeting(meetingId: string): Promise<any[]>;
   getFollowUpsByMeeting(meetingId: string): Promise<any[]>;
@@ -104,6 +115,7 @@ export interface IActionItemRepository
     IActionItemWriter,
     IMeetingSummaryStore,
     IMeetingDecisionStore,
+    IMeetingQuestionStore,
     IMeetingInsightsReader {}
 
 export interface ITranscriptLifecycle {

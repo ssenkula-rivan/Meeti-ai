@@ -1,5 +1,5 @@
 import { Queryable, IActionItemRepository } from '../interfaces';
-import { ActionItem, MeetingSummary, MeetingDecision } from '../types';
+import { ActionItem, MeetingSummary, MeetingDecision, MeetingQuestion } from '../types';
 
 export class ActionItemRepository implements IActionItemRepository {
   constructor(private db: Queryable) {}
@@ -126,6 +126,36 @@ export class ActionItemRepository implements IActionItemRepository {
     );
     if (!result) throw new Error('Failed to create decision');
     return result;
+  }
+
+  async createQuestion(
+    meetingId: string,
+    question: string,
+    options?: { context?: string; owner?: string; sourceTimestamp?: number }
+  ): Promise<MeetingQuestion> {
+    const result = await this.db.queryOne<MeetingQuestion>(
+      'INSERT INTO meeting_questions (meeting_id, question, context, owner, source_timestamp) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [meetingId, question, options?.context, options?.owner, options?.sourceTimestamp]
+    );
+    if (!result) throw new Error('Failed to create question');
+    return result;
+  }
+
+  async getQuestionsByMeeting(meetingId: string): Promise<MeetingQuestion[]> {
+    return this.db.query<MeetingQuestion>(
+      'SELECT * FROM meeting_questions WHERE meeting_id = $1 ORDER BY answered ASC, created_at ASC',
+      [meetingId]
+    );
+  }
+
+  async answerQuestion(id: string, answer: string, userId: string): Promise<MeetingQuestion | null> {
+    return this.db.queryOne<MeetingQuestion>(
+      `UPDATE meeting_questions mq SET answered = TRUE, answer = $2
+       FROM meetings m
+       WHERE mq.id = $1 AND m.id = mq.meeting_id AND m.user_id = $3
+       RETURNING mq.*`,
+      [id, answer, userId]
+    );
   }
 
   async getSummaryByMeeting(meetingId: string): Promise<MeetingSummary | null> {

@@ -15,13 +15,14 @@ import {
   type ActionItem,
   type MeetingSummary,
   type MeetingDecision,
+  type MeetingQuestion,
   type TranscriptSegment,
   type Speaker,
 } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 import { AUTO_DETECT, TRANSLATION_LANGUAGES, languageLabel, normalizeLanguageCode, suggestTranslationLanguage } from '@/lib/languages';
 
-type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'risks' | 'followups' | 'files';
+type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'questions' | 'risks' | 'followups' | 'files';
 
 const TYPE_LABELS: Record<string, string> = {
   business: 'Business meeting',
@@ -85,6 +86,15 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [summary, setSummary] = useState<MeetingSummary | null>(null);
   const [decisions, setDecisions] = useState<MeetingDecision[]>([]);
+  const [questions, setQuestions] = useState<MeetingQuestion[]>([]);
+  const [questionFilter, setQuestionFilter] = useState<'all' | 'open' | 'answered'>('all');
+  const [addingQuestion, setAddingQuestion] = useState(false);
+  const [questionDraft, setQuestionDraft] = useState('');
+  const [questionContext, setQuestionContext] = useState('');
+  const [questionOwner, setQuestionOwner] = useState('');
+  const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const [answerDraft, setAnswerDraft] = useState('');
+  const [questionError, setQuestionError] = useState('');
   const [risks, setRisks] = useState<any[]>([]);
   const [followUps, setFollowUps] = useState<any[]>([]);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
@@ -144,10 +154,11 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const load = async () => {
     try {
       setLoading(true);
-      const [meetingRes, summaryRes, decisionsRes, risksRes, followUpsRes, actionsRes, segmentsRes, speakersRes, noteRes, googleRes, slackRes] = await Promise.all([
+      const [meetingRes, summaryRes, decisionsRes, questionsRes, risksRes, followUpsRes, actionsRes, segmentsRes, speakersRes, noteRes, googleRes, slackRes] = await Promise.all([
         meetingsApi.get(params.id),
         meetingsApi.getSummary(params.id).catch(() => ({ data: {} })),
         meetingsApi.getDecisions(params.id).catch(() => ({ data: [] })),
+        meetingsApi.getQuestions(params.id).catch(() => ({ data: [] })),
         meetingsApi.getRisks(params.id).catch(() => ({ data: [] })),
         meetingsApi.getFollowUps(params.id).catch(() => ({ data: [] })),
         actionItemsApi.getByMeeting(params.id).catch(() => ({ data: [] })),
@@ -164,6 +175,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
       setEditType(meetingRes.data.meeting_type || 'business');
       setSummary(summaryRes.data || null);
       setDecisions(decisionsRes.data || []);
+      setQuestions(questionsRes.data || []);
       setRisks(risksRes.data || []);
       setFollowUps(followUpsRes.data || []);
       setActionItems(actionsRes.data || []);
@@ -384,6 +396,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
     if (summary?.summary) lines.push('## Summary', summary.summary, '');
     if (keyPoints.length) lines.push('## Key points', ...keyPoints.map((p) => `- ${p}`), '');
     if (decisions.length) lines.push('## Decisions', ...decisions.map((d) => `- ${d.decision}`), '');
+    if (questions.length) lines.push('## Questions', ...questions.map((q) => `- ${q.question} — ${q.answered ? q.answer || 'answered' : q.context || 'open'}${q.owner ? ` (owner: ${q.owner})` : ''}`), '');
     if (actionItems.length) lines.push('## Action items', ...actionItems.map((a) => `- [${a.status === 'completed' ? 'x' : ' '}] ${a.task}${a.assignee ? ` (${a.assignee})` : ''}`), '');
     if (segments.length) lines.push('## Transcript', ...segments.map((s) => `[${clock(s.start_time)}] ${speakerName(s)}: ${s.text}`));
     return lines.join('\n');
@@ -526,11 +539,52 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
 
   if (!meeting) return null;
 
+  async function submitAnswer(questionId: string) {
+    const draft = answerDraft.trim();
+    if (!draft) return;
+    setQuestionError('');
+    try {
+      const res = await meetingsApi.answerQuestion(questionId, draft);
+      setQuestions((prev) => prev.map((q) => (q.id === questionId ? { ...q, answered: true, answer: res.data.answer || draft } : q)));
+      setAnsweringId(null);
+      setAnswerDraft('');
+    } catch {
+      setQuestionError('Could not save that answer. Check your connection and try again.');
+    }
+  }
+
+  async function submitQuestion() {
+    const text = questionDraft.trim();
+    if (!text) return;
+    setQuestionError('');
+    try {
+      const res = await meetingsApi.addQuestion(params.id, {
+        question: text,
+        context: questionContext.trim() || undefined,
+        owner: questionOwner.trim() || undefined,
+        sourceTimestamp: meeting?.audio_url && currentTime > 0 ? Math.floor(currentTime) : undefined,
+      });
+      setQuestions((prev) => [...prev, res.data]);
+      setQuestionDraft('');
+      setQuestionContext('');
+      setQuestionOwner('');
+      setAddingQuestion(false);
+    } catch {
+      setQuestionError('Could not add that question. Check your connection and try again.');
+    }
+  }
+
+  const openQuestions = questions.filter((q) => !q.answered);
+  const answeredQuestions = questions.filter((q) => q.answered);
+  const visibleQuestions =
+    questionFilter === 'open' ? openQuestions : questionFilter === 'answered' ? answeredQuestions : questions;
+
   const tabs: { key: TabKey; label: string; count?: number }[] = [
     { key: 'summary', label: 'Summary', count: summary?.summary || summary?.executive_summary ? 1 : 0 },
     { key: 'transcript', label: 'Transcript', count: segments.length },
     { key: 'actions', label: 'Actions', count: actionItems.length },
     { key: 'decisions', label: 'Decisions', count: decisions.length },
+    { key: 'questions', label: 'Questions', count: questions.filter((q) => !q.answered).length },
     { key: 'risks', label: 'Risks', count: risks.length },
     { key: 'followups', label: 'Follow-ups', count: followUps.length },
     { key: 'files', label: 'Files', count: (meeting.audio_url ? 1 : 0) + (segments.length ? 2 : 0) + 2 },
@@ -1066,6 +1120,169 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                 ) : (
                   <p className="mt-4 text-sm text-muted-foreground">No decisions recorded for this meeting.</p>
                 )}
+              </section>
+            ) : null}
+
+            {activeTab === 'questions' ? (
+              <section className="rounded-2xl border border-border bg-card p-6 shadow-card">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-[17px] font-bold text-foreground">Questions{questions.length ? ` · ${questions.length}` : ''}</h2>
+                    <p className="mt-1 text-xs text-muted-foreground">Keep the answers close and the unresolved questions visible.</p>
+                  </div>
+                  <button
+                    onClick={() => { setAddingQuestion((v) => !v); setQuestionError(''); }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                  >
+                    <Icon.Plus className="h-3.5 w-3.5" /> Add question
+                  </button>
+                </div>
+
+                {questionError ? (
+                  <p className="mt-3 text-xs font-semibold text-red-600">{questionError}</p>
+                ) : null}
+
+                {addingQuestion ? (
+                  <div className="mt-4 space-y-2 rounded-xl border border-border bg-surface-soft p-4">
+                    <input
+                      value={questionDraft}
+                      onChange={(e) => setQuestionDraft(e.target.value)}
+                      maxLength={500}
+                      placeholder="What still needs an answer?"
+                      className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                    />
+                    <input
+                      value={questionContext}
+                      onChange={(e) => setQuestionContext(e.target.value)}
+                      maxLength={2000}
+                      placeholder="What is needed to resolve it?"
+                      className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        value={questionOwner}
+                        onChange={(e) => setQuestionOwner(e.target.value)}
+                        maxLength={120}
+                        placeholder="Owner"
+                        className="min-w-[10rem] flex-1 rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                      />
+                      <button
+                        onClick={submitQuestion}
+                        disabled={!questionDraft.trim()}
+                        className="rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                      >
+                        Save question
+                      </button>
+                      <button
+                        onClick={() => { setAddingQuestion(false); setQuestionDraft(''); setQuestionContext(''); setQuestionOwner(''); }}
+                        className="rounded-xl px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    {meeting?.audio_url && currentTime > 0 ? (
+                      <p className="text-[11px] text-muted-foreground">Attaches the current playback position ({clock(currentTime)}) as the source.</p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {questions.length ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {([
+                      { key: 'all', label: 'All', count: questions.length },
+                      { key: 'open', label: 'Open', count: openQuestions.length },
+                      { key: 'answered', label: 'Answered', count: answeredQuestions.length },
+                    ] as const).map((chip) => (
+                      <button
+                        key={chip.key}
+                        onClick={() => setQuestionFilter(chip.key)}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${questionFilter === chip.key ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                      >
+                        {chip.label} · {chip.count}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                {visibleQuestions.length ? (
+                  <div className="mt-4 space-y-3">
+                    {visibleQuestions.map((q) => (
+                      <div key={q.id} className="rounded-xl border border-border bg-surface-soft p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="text-sm font-semibold text-foreground">{q.question}</p>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${q.answered ? 'bg-primary/10 text-primary' : 'bg-amber-100 text-amber-700'}`}>
+                            {q.answered ? 'Answered' : 'Open'}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {q.answered ? 'Answer from the meeting' : 'Follow-up needed'}
+                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {q.answered ? q.answer || 'Answer recorded.' : q.context || 'No follow-up noted yet.'}
+                        </p>
+                        {q.answered ? null : answeringId === q.id ? (
+                          <div className="mt-3 space-y-2">
+                            <textarea
+                              value={answerDraft}
+                              onChange={(e) => setAnswerDraft(e.target.value)}
+                              rows={2}
+                              placeholder="Record the answer agreed in the meeting"
+                              className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/25"
+                            />
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => submitAnswer(q.id)}
+                                disabled={!answerDraft.trim()}
+                                className="rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                              >
+                                Save answer
+                              </button>
+                              <button
+                                onClick={() => { setAnsweringId(null); setAnswerDraft(''); setQuestionError(''); }}
+                                className="rounded-xl px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => { setAnsweringId(q.id); setAnswerDraft(''); setQuestionError(''); }}
+                            className="mt-3 text-xs font-semibold text-primary hover:underline"
+                          >
+                            Add an answer
+                          </button>
+                        )}
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                          {q.owner ? (
+                            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary">{initials(q.owner)}</span>
+                              Owner · {q.owner}
+                            </span>
+                          ) : <span />}
+                          {q.source_timestamp !== undefined && q.source_timestamp !== null ? (
+                            <button onClick={() => jumpTo(q.source_timestamp)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                              <Icon.PlaySolid className="h-3 w-3" /> {clock(q.source_timestamp)} · View transcript
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : questions.length ? (
+                  <p className="mt-4 text-sm text-muted-foreground">No questions in this view. Try another filter.</p>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">No questions were raised in this meeting yet.</p>
+                )}
+
+                {openQuestions.length ? (
+                  <div className="mt-4 flex items-start gap-3 rounded-xl bg-primary/5 p-4">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon.Shield className="h-3.5 w-3.5" /></span>
+                    <p className="text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">An owner, not an assumption.</span> An open question is not a decision. Capture the answer when the review is complete and keep its source attached.
+                    </p>
+                  </div>
+                ) : null}
               </section>
             ) : null}
 

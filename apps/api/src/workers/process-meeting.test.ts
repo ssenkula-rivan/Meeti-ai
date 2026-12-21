@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   createSegment: vi.fn(),
   query: vi.fn(),
   queryOne: vi.fn(),
+  createSummary: vi.fn(),
+  createDecision: vi.fn(),
+  createQuestion: vi.fn(),
+  createActionItem: vi.fn(),
 }));
 
 vi.mock('@meeti/database', () => {
@@ -32,7 +36,12 @@ vi.mock('@meeti/database', () => {
     createSpeaker() { return Promise.resolve({ id: 's1' }); }
     createSegment() { return mocks.createSegment.apply(this, arguments as any); }
   }
-  class ActionItemRepository {}
+  class ActionItemRepository {
+    createSummary() { return mocks.createSummary.apply(this, arguments as any); }
+    createDecision() { return mocks.createDecision.apply(this, arguments as any); }
+    createQuestion() { return mocks.createQuestion.apply(this, arguments as any); }
+    create() { return mocks.createActionItem.apply(this, arguments as any); }
+  }
   return { Database, MeetingRepository, TranscriptRepository, ActionItemRepository };
 });
 
@@ -68,6 +77,10 @@ function defaults() {
   mocks.transcribe.mockImplementation(() =>
     Promise.resolve({ text: 'we decided to ship on friday', language: 'sw', segments: [] }),
   );
+  mocks.createSummary.mockImplementation(() => Promise.resolve({}));
+  mocks.createDecision.mockImplementation(() => Promise.resolve({}));
+  mocks.createQuestion.mockImplementation(() => Promise.resolve({}));
+  mocks.createActionItem.mockImplementation(() => Promise.resolve({}));
   mocks.analyzeMeeting.mockImplementation(() => Promise.reject(STOP));
 }
 
@@ -180,5 +193,88 @@ describe('processMeeting language wiring', () => {
       .filter(([sql]) => String(sql).includes('UPDATE transcripts SET language'))
       .map(([, params]) => (params as string[])[0]);
     expect(languages).toEqual(['lg']);
+  });
+});
+
+describe('processMeeting question persistence', () => {
+  const analysis = {
+    summary: 's',
+    executiveSummary: 'e',
+    topics: ['launch'],
+    decisions: [{ decision: 'ship on friday' }],
+    actionItems: [{ task: 'write the runbook', priority: 'high' as const }],
+    questions: [
+      { question: 'Who owns the migration?', context: 'needs a name', owner: 'Priya', timestamp: 120 },
+      { question: 'What is the budget?' },
+    ],
+    risks: ['vendor lead time'],
+    followUps: ['reprice in june'],
+    sentiment: 'neutral' as const,
+    keyPoints: ['friday launch'],
+  };
+
+  beforeEach(() => {
+    mocks.findById.mockReset();
+    mocks.updateStatus.mockReset();
+    mocks.transcribe.mockReset();
+    mocks.analyzeMeeting.mockReset();
+    mocks.query.mockReset();
+    mocks.queryOne.mockReset();
+    mocks.createSummary.mockReset();
+    mocks.createDecision.mockReset();
+    mocks.createQuestion.mockReset();
+    mocks.createActionItem.mockReset();
+    defaults();
+  });
+
+  it('writes every extracted question instead of discarding it', async () => {
+    mocks.findById.mockResolvedValue({ id: 'm4', user_id: 'u1', status: 'recording', title: 'X', meeting_type: 'business' });
+    mocks.analyzeMeeting.mockResolvedValue(analysis);
+
+    await processMeeting('m4').catch(() => {});
+
+    expect(mocks.createQuestion.mock.calls.map(([meetingId, question]) => [meetingId, question])).toEqual([
+      ['m4', 'Who owns the migration?'],
+      ['m4', 'What is the budget?'],
+    ]);
+  });
+
+  it('carries the owner, follow-up note and source position into the stored question', async () => {
+    mocks.findById.mockResolvedValue({ id: 'm7', user_id: 'u1', status: 'recording', title: 'X', meeting_type: 'business' });
+    mocks.analyzeMeeting.mockResolvedValue(analysis);
+
+    await processMeeting('m7').catch(() => {});
+
+    expect(mocks.createQuestion.mock.calls[0][2]).toEqual({
+      context: 'needs a name',
+      owner: 'Priya',
+      sourceTimestamp: 120,
+    });
+    expect(mocks.createQuestion.mock.calls[1][2]).toEqual({
+      context: undefined,
+      owner: undefined,
+      sourceTimestamp: undefined,
+    });
+  });
+
+  it('indexes question text so a search over transcripts finds the meeting', async () => {
+    mocks.findById.mockResolvedValue({ id: 'm5', user_id: 'u1', status: 'recording', title: 'X', meeting_type: 'business' });
+    mocks.analyzeMeeting.mockResolvedValue(analysis);
+
+    await processMeeting('m5').catch(() => {});
+
+    const insert = mocks.query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO search_index'));
+    expect(insert).toBeDefined();
+    expect(String((insert![1] as unknown[])[2])).toContain('Who owns the migration?');
+  });
+
+  it('persists nothing when the analysis produced no questions', async () => {
+    mocks.findById.mockResolvedValue({ id: 'm6', user_id: 'u1', status: 'recording', title: 'X', meeting_type: 'business' });
+    mocks.analyzeMeeting.mockResolvedValue({ ...analysis, questions: [] });
+
+    await processMeeting('m6').catch(() => {});
+
+    expect(mocks.createQuestion).not.toHaveBeenCalled();
+    expect(mocks.createDecision).toHaveBeenCalledTimes(1);
   });
 });

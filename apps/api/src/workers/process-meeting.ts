@@ -18,6 +18,7 @@ import {
   IActionItemWriter,
   IMeetingSummaryStore,
   IMeetingDecisionStore,
+  IMeetingQuestionStore,
 } from '@meeti/database';
 import {
   TranscriptionService,
@@ -63,7 +64,7 @@ export const meetingQueue = connection ? new Queue('meeting-processing', { conne
 
 export type MeetingStore = IMeetingReader & IMeetingLifecycle & IAudioRecordingStore;
 export type TranscriptStore = ITranscriptLifecycle & ITranscriptSegmentStore & ISpeakerStore;
-export type ActionItemStore = IActionItemWriter & IMeetingSummaryStore & IMeetingDecisionStore;
+export type ActionItemStore = IActionItemWriter & IMeetingSummaryStore & IMeetingDecisionStore & IMeetingQuestionStore;
 
 const db: Queryable = new Database(config.database);
 const meetingRepo: MeetingStore = new MeetingRepository(db);
@@ -221,6 +222,14 @@ export async function processMeeting(meetingId: string): Promise<void> {
       );
     }
 
+    for (const question of analysis.questions) {
+      await actionItemRepo.createQuestion(meetingId, question.question, {
+        context: question.context,
+        owner: question.owner,
+        sourceTimestamp: question.timestamp,
+      });
+    }
+
     for (const risk of analysis.risks) {
       await db.query(
         'INSERT INTO meeting_risks (meeting_id, risk) VALUES ($1, $2)',
@@ -253,6 +262,7 @@ export async function processMeeting(meetingId: string): Promise<void> {
         analysis.executiveSummary,
         analysis.decisions.map(d => d.decision).join(' '),
         analysis.actionItems.map(a => a.task).join(' '),
+        analysis.questions.map(q => q.question).join(' '),
         analysis.risks.join(' '),
         analysis.followUps.join(' '),
         transcriptionResult.text,
