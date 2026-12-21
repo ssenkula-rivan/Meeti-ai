@@ -68,14 +68,13 @@ describe('errorHandler status mapping', () => {
     const payload = await jsonOf(res);
     expect(res.status).toBe(400);
     expect(payload.status).toBe(400);
-    expect(payload.error).toMatch(/json/i);
-    expect(payload.error).not.toBe('Internal server error');
+    expect(payload.error).toBe('The request body is not valid JSON.');
   });
 
   it('returns 400 when the body is truncated mid-value', async () => {
     const res = await post('/echo', '{"a":');
     expect(res.status).toBe(400);
-    expect((await jsonOf(res)).error).not.toBe('Internal server error');
+    expect((await jsonOf(res)).error).toBe('The request body is not valid JSON.');
   });
 
   it('returns 413 when the body exceeds the configured limit', async () => {
@@ -83,14 +82,13 @@ describe('errorHandler status mapping', () => {
     const payload = await jsonOf(res);
     expect(res.status).toBe(413);
     expect(payload.status).toBe(413);
-    expect(payload.error).toMatch(/1 KB/);
-    expect(payload.error).not.toBe('Internal server error');
+    expect(payload.error).toBe('The request body is too large. It cannot be larger than 1 KB.');
   });
 
   it('returns 415 for an unsupported content encoding', async () => {
     const res = await post('/echo', JSON.stringify({ a: 1 }), { 'content-encoding': 'br2' });
     expect(res.status).toBe(415);
-    expect((await jsonOf(res)).error).not.toBe('Internal server error');
+    expect((await jsonOf(res)).error).toBe('That content encoding is not supported.');
   });
 
   it('keeps AppError statuses intact (negative control)', async () => {

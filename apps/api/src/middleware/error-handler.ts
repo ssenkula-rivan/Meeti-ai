@@ -63,7 +63,7 @@ export function errorHandler(
     const status = typeof reported === 'number' && reported >= 400 && reported < 500 ? reported : 400;
     const limit = code === 'entity.too.large' ? formatBytes((err as unknown as Record<string, unknown>).limit) : undefined;
     return res.status(status).json({
-      error: limit ? `${failure.replace('.', '')} It cannot be larger than ${limit}.` : failure,
+      error: limit ? `${failure} It cannot be larger than ${limit}.` : failure,
       status
     });
   }
