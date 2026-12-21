@@ -3,12 +3,15 @@ import IORedis from 'ioredis';
 import * as path from 'path';
 import * as fs from 'fs';
 import { config } from '../config';
+import { createMeetingAuditRecorder } from '../services/audit';
 import {
   Database,
   Queryable,
   MeetingRepository,
   TranscriptRepository,
   ActionItemRepository,
+  AuditLogRepository,
+  IAuditLogStore,
   IMeetingReader,
   IMeetingLifecycle,
   IAudioRecordingStore,
@@ -70,6 +73,19 @@ const db: Queryable = new Database(config.database);
 const meetingRepo: MeetingStore = new MeetingRepository(db);
 const transcriptRepo: TranscriptStore = new TranscriptRepository(db);
 const actionItemRepo: ActionItemStore = new ActionItemRepository(db);
+const auditRepo: IAuditLogStore = new AuditLogRepository(db);
+
+function logMeetingActivity(
+  meeting: { user_id?: string; organization_id?: string },
+  meetingId: string,
+  action: string,
+  metadata?: Record<string, unknown>,
+): Promise<void> {
+  return createMeetingAuditRecorder(auditRepo, meetingId, {
+    userId: meeting.user_id,
+    organizationId: meeting.organization_id,
+  }).record(action, metadata);
+}
 const transcriptionService: SpeechTranscriber = new TranscriptionService();
 const analyzer: MeetingAnalyzer = new AnalysisService();
 const notificationService: MeetingNotifier = new NotificationService(db);
@@ -94,6 +110,7 @@ export async function processMeeting(meetingId: string): Promise<void> {
     }
 
     await meetingRepo.updateStatus(meetingId, 'processing');
+    await logMeetingActivity(meeting, meetingId, 'processing.started', { title: meeting.title });
 
     try {
       await db.query(`UPDATE meetings SET metadata = metadata - 'failureReason' WHERE id = $1`, [meetingId]);
@@ -279,6 +296,14 @@ export async function processMeeting(meetingId: string): Promise<void> {
     }
 
     await meetingRepo.updateStatus(meetingId, 'completed');
+    await logMeetingActivity(meeting, meetingId, 'processing.completed', {
+      passages: transcriptionResult.segments.length,
+      speakers: Object.keys(speakerMap).length,
+      detected_language: detectedLanguage,
+      decisions: analysis.decisions.length,
+      questions: analysis.questions.length,
+      action_items: analysis.actionItems.length,
+    });
 
     try {
       await notificationService.notifyMeetingComplete(
@@ -336,6 +361,10 @@ export async function processMeeting(meetingId: string): Promise<void> {
     console.log(`Meeting ${meetingId} processed successfully`);
   } catch (error) {
     console.error(`Failed to process meeting ${meetingId}:`, error);
+    const failedMeeting = await meetingRepo.findById(meetingId).catch(() => null);
+    await logMeetingActivity(failedMeeting || {}, meetingId, 'processing.failed', {
+      reason: (error as Error)?.message ? String((error as Error).message).slice(0, 300) : 'unknown',
+    });
     await meetingRepo.updateStatus(meetingId, 'failed');
 
     const reason = error instanceof Error ? error.message : String(error);

@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   createSummary: vi.fn(),
   createDecision: vi.fn(),
   createQuestion: vi.fn(),
+  auditRecord: vi.fn(),
+  notifyMeetingComplete: vi.fn(),
+  notifyMeetingFailed: vi.fn(),
   createActionItem: vi.fn(),
 }));
 
@@ -42,7 +45,11 @@ vi.mock('@meeti/database', () => {
     createQuestion() { return mocks.createQuestion.apply(this, arguments as any); }
     create() { return mocks.createActionItem.apply(this, arguments as any); }
   }
-  return { Database, MeetingRepository, TranscriptRepository, ActionItemRepository };
+  class AuditLogRepository {
+    record() { return mocks.auditRecord.apply(this, arguments as any); }
+    listByResource() { return Promise.resolve([]); }
+  }
+  return { Database, MeetingRepository, TranscriptRepository, ActionItemRepository, AuditLogRepository };
 });
 
 vi.mock('../services', () => ({
@@ -52,7 +59,10 @@ vi.mock('../services', () => ({
   AnalysisService: class {
     analyzeMeeting() { return mocks.analyzeMeeting.apply(this, arguments as any); }
   },
-  NotificationService: class {},
+  NotificationService: class {
+    notifyMeetingComplete() { return mocks.notifyMeetingComplete.apply(this, arguments as any); }
+    notifyMeetingFailed() { return mocks.notifyMeetingFailed.apply(this, arguments as any); }
+  },
   webhookService: { dispatchEvent: vi.fn() },
   slackService: { getIntegration: vi.fn() },
 }));
@@ -81,6 +91,9 @@ function defaults() {
   mocks.createDecision.mockImplementation(() => Promise.resolve({}));
   mocks.createQuestion.mockImplementation(() => Promise.resolve({}));
   mocks.createActionItem.mockImplementation(() => Promise.resolve({}));
+  mocks.auditRecord.mockImplementation(() => Promise.resolve({}));
+  mocks.notifyMeetingComplete.mockImplementation(() => Promise.resolve(undefined));
+  mocks.notifyMeetingFailed.mockImplementation(() => Promise.resolve(undefined));
   mocks.analyzeMeeting.mockImplementation(() => Promise.reject(STOP));
 }
 
@@ -276,5 +289,148 @@ describe('processMeeting question persistence', () => {
 
     expect(mocks.createQuestion).not.toHaveBeenCalled();
     expect(mocks.createDecision).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('processMeeting activity trail', () => {
+  const meeting = { id: 'm8', user_id: 'u1', organization_id: 'o1', status: 'recording', title: 'X', meeting_type: 'business' };
+  const finishedAnalysis = {
+    summary: 's',
+    executiveSummary: 'e',
+    topics: [],
+    decisions: [{ decision: 'ship' }],
+    actionItems: [{ task: 'runbook', priority: 'high' as const }],
+    questions: [{ question: 'Who owns it?' }],
+    risks: [],
+    followUps: [],
+    sentiment: 'neutral' as const,
+    keyPoints: [],
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    defaults();
+  });
+
+  const actions = () => mocks.auditRecord.mock.calls.map(([entry]) => (entry as { action: string }).action);
+
+  it('records that processing began, attributed to the meeting owner', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+
+    await processMeeting('m8').catch(() => {});
+
+    expect(actions()).toContain('processing.started');
+    const started = mocks.auditRecord.mock.calls.find(([e]) => (e as { action: string }).action === 'processing.started');
+    expect(started![0]).toMatchObject({
+      userId: 'u1',
+      organizationId: 'o1',
+      resourceType: 'meeting',
+      resourceId: 'm8',
+    });
+  });
+
+  it('records completion with the counts the activity tab renders', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+    mocks.analyzeMeeting.mockResolvedValue(finishedAnalysis);
+
+    await processMeeting('m8').catch(() => {});
+
+    const completed = mocks.auditRecord.mock.calls.find(([e]) => (e as { action: string }).action === 'processing.completed');
+    expect(completed).toBeDefined();
+    expect((completed![0] as { metadata: Record<string, unknown> }).metadata).toMatchObject({
+      passages: 0,
+      decisions: 1,
+      questions: 1,
+      action_items: 1,
+    });
+  });
+
+  it('records the failure reason instead of leaving the run invisible', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+    mocks.analyzeMeeting.mockRejectedValue(new Error('provider 503'));
+
+    await processMeeting('m8').catch(() => {});
+
+    const failed = mocks.auditRecord.mock.calls.find(([e]) => (e as { action: string }).action === 'processing.failed');
+    expect((failed![0] as { metadata: Record<string, unknown> }).metadata).toEqual({ reason: 'provider 503' });
+  });
+
+  it('still finishes the run when the audit write itself fails', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+    mocks.analyzeMeeting.mockResolvedValue(finishedAnalysis);
+    mocks.auditRecord.mockRejectedValue(new Error('audit table missing'));
+
+    await processMeeting('m8');
+
+    expect(mocks.updateStatus).toHaveBeenLastCalledWith('m8', 'completed');
+  });
+
+  it('writes nothing for a meeting that is already completed', async () => {
+    mocks.findById.mockResolvedValue({ ...meeting, status: 'completed' });
+
+    await processMeeting('m8');
+
+    expect(mocks.auditRecord).not.toHaveBeenCalled();
+  });
+});
+
+describe('processMeeting owner notifications', () => {
+  const meeting = { id: 'm9', user_id: 'u1', status: 'recording', title: 'Kickoff', meeting_type: 'business' };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    defaults();
+  });
+
+  it('tells the owner the notes are ready, addressed to the meeting', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+    mocks.analyzeMeeting.mockResolvedValue({
+      summary: 's',
+      executiveSummary: 'e',
+      topics: [],
+      decisions: [],
+      actionItems: [],
+      questions: [],
+      risks: [],
+      followUps: [],
+      sentiment: 'neutral' as const,
+      keyPoints: [],
+    });
+
+    await processMeeting('m9');
+
+    expect(mocks.notifyMeetingComplete).toHaveBeenCalledWith('u1', 'm9', 'Kickoff');
+    expect(mocks.notifyMeetingFailed).not.toHaveBeenCalled();
+  });
+
+  it('tells the owner processing failed instead of leaving the meeting stuck silently', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+    mocks.analyzeMeeting.mockRejectedValue(new Error('provider 503'));
+
+    await processMeeting('m9').catch(() => {});
+
+    expect(mocks.notifyMeetingFailed).toHaveBeenCalledWith('u1', 'm9', 'Kickoff');
+    expect(mocks.notifyMeetingComplete).not.toHaveBeenCalled();
+  });
+
+  it('still reports success when the notification itself cannot be delivered', async () => {
+    mocks.findById.mockResolvedValue(meeting);
+    mocks.analyzeMeeting.mockResolvedValue({
+      summary: 's',
+      executiveSummary: 'e',
+      topics: [],
+      decisions: [],
+      actionItems: [],
+      questions: [],
+      risks: [],
+      followUps: [],
+      sentiment: 'neutral' as const,
+      keyPoints: [],
+    });
+    mocks.notifyMeetingComplete.mockRejectedValue(new Error('notifications table missing'));
+
+    await processMeeting('m9');
+
+    expect(mocks.updateStatus).toHaveBeenLastCalledWith('m9', 'completed');
   });
 });

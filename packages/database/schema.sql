@@ -451,6 +451,7 @@ CREATE TABLE audit_logs (
 CREATE INDEX idx_audit_user ON audit_logs(user_id, created_at DESC);
 CREATE INDEX idx_audit_org ON audit_logs(organization_id, created_at DESC);
 CREATE INDEX idx_audit_resource ON audit_logs(resource_type, resource_id);
+CREATE INDEX idx_audit_meeting_timeline ON audit_logs(resource_type, resource_id, created_at DESC);
 
 CREATE TABLE search_index (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

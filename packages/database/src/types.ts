@@ -169,6 +169,23 @@ export interface VerificationToken {
   created_at: Date;
 }
 
+export interface AuditLog {
+  id: string;
+  user_id?: string;
+  organization_id?: string;
+  action: string;
+  resource_type?: string;
+  resource_id?: string;
+  ip_address?: string;
+  user_agent?: string;
+  metadata: Record<string, unknown>;
+  created_at: Date;
+}
+
+export interface AuditLogWithActor extends AuditLog {
+  actor_name?: string;
+}
+
 export interface Subscription {
   id: string;
   user_id?: string;

@@ -5,6 +5,8 @@ import {
   Queryable,
   MeetingRepository,
   ActionItemRepository,
+  AuditLogRepository,
+  IAuditLogStore,
   IMeetingQuestionStore,
   IMeetingReader,
   IMeetingWriter,
@@ -19,6 +21,7 @@ import { queueMeeting } from '../workers/process-meeting';
 import { emailService } from '../services/email';
 import { StorageService } from '../services/storage';
 import { getUsageService } from '../services/usage';
+import { contextFromRequest, createMeetingAuditRecorder, MEETING_RESOURCE } from '../services/audit';
 import {
   AUTO_DETECT,
   isNotesLanguage,
@@ -33,6 +36,16 @@ const usage = getUsageService(db);
 const meetingRepo: IMeetingReader & IMeetingWriter & IMeetingLifecycle & IMeetingSearch =
   new MeetingRepository(db);
 const questionRepo: IMeetingQuestionStore = new ActionItemRepository(db);
+const auditStore: IAuditLogStore = new AuditLogRepository(db);
+
+function auditMeeting(
+  req: AuthRequest,
+  meetingId: string,
+  action: string,
+  metadata?: Record<string, unknown>,
+): Promise<void> {
+  return createMeetingAuditRecorder(auditStore, meetingId, contextFromRequest(req)).record(action, metadata);
+}
 
 router.use(authenticate);
 
@@ -196,6 +209,14 @@ router.patch('/:id', async (req: AuthRequest, res, next) => {
       metadata,
     });
 
+    const changed = [
+      data.title !== undefined && 'title',
+      data.meetingType !== undefined && 'type',
+      data.outputLanguage !== undefined && 'language',
+      data.platform !== undefined && 'platform',
+    ].filter(Boolean) as string[];
+    await auditMeeting(req, req.params.id, 'meeting.updated', { fields: changed });
+
     res.json(updated);
   } catch (error) {
     next(error);
@@ -213,6 +234,7 @@ router.post('/:id/start', async (req: AuthRequest, res, next) => {
     }
 
     await meetingRepo.startRecording(req.params.id);
+    await auditMeeting(req, req.params.id, 'recording.started', { title: meeting.title });
     res.json({ status: 'recording' });
   } catch (error) {
     next(error);
@@ -235,6 +257,7 @@ router.post('/:id/stop', async (req: AuthRequest, res, next) => {
     await usage.assertCanProcessRecording(req.userId!, estimatedSeconds);
 
     await meetingRepo.stopRecording(req.params.id);
+    await auditMeeting(req, req.params.id, 'recording.stopped', { duration_seconds: estimatedSeconds });
     await queueMeeting(req.params.id);
 
     res.json({ status: 'processing' });
@@ -256,6 +279,7 @@ router.post('/:id/process', async (req: AuthRequest, res, next) => {
     await usage.assertCanProcessRecording(req.userId!, meeting.duration_seconds || 0);
 
     await queueMeeting(req.params.id);
+    await auditMeeting(req, req.params.id, 'processing.queued', { trigger: 'manual' });
     res.json({ status: 'processing' });
   } catch (error) {
     next(error);
@@ -315,6 +339,23 @@ router.get('/:id/questions', async (req: AuthRequest, res, next) => {
     }
 
     res.json(await questionRepo.getQuestionsByMeeting(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/:id/activity', async (req: AuthRequest, res, next) => {
+  try {
+    const meeting = await meetingRepo.findById(req.params.id);
+    if (!meeting) {
+      throw new AppError(404, 'Meeting not found');
+    }
+    if (meeting.user_id !== req.userId) {
+      throw new AppError(403, 'Access denied');
+    }
+
+    const entries = await auditStore.listByResource(MEETING_RESOURCE, req.params.id);
+    res.json(entries);
   } catch (error) {
     next(error);
   }
@@ -424,6 +465,7 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
       console.error('Failed to purge recordings for meeting', req.params.id, err);
     }
 
+    await auditMeeting(req, req.params.id, 'meeting.deleted', { title: meeting.title });
     await meetingRepo.delete(req.params.id);
     res.json({ success: true });
   } catch (error) {
@@ -545,6 +587,13 @@ router.post('/:id/translate', async (req: AuthRequest, res, next) => {
       }
     }
 
+    await auditMeeting(req, req.params.id, 'notes.translated', {
+      target_language: targetLanguage,
+      segments: Boolean(translateSegments),
+      decisions: Boolean(translateDecisions),
+      action_items: Boolean(translateActionItems),
+    });
+
     res.json(result);
   } catch (error) {
     next(error);
@@ -601,6 +650,8 @@ router.post('/:id/share/email', async (req: AuthRequest, res, next) => {
       html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;color:#111827"><h2>${meeting.title}</h2><p style="color:#6b7280;font-size:14px">${new Date(meeting.created_at || Date.now()).toLocaleString()}</p><p>${notesBody.replace(/\n/g, '<br>')}</p>${actionHtml}</div>`,
       text: `${notesBody}${actionItems.length ? `\n\nAction Items:\n${actionLines}` : ''}`,
     });
+
+    await auditMeeting(req, req.params.id, 'recap.sent', { recipients: recipients.length });
 
     res.json({
       success: true,

@@ -154,6 +154,17 @@ export interface MeetingQuestion {
   created_at?: string;
 }
 
+export interface MeetingActivity {
+  id: string;
+  user_id?: string | null;
+  actor_name?: string | null;
+  action: string;
+  resource_type?: string | null;
+  resource_id?: string | null;
+  metadata?: Record<string, any> | null;
+  created_at: string;
+}
+
 export interface TranscriptSegment {
   id: string;
   transcript_id?: string;
@@ -319,6 +330,9 @@ export const meetingsApi = {
 
   answerQuestion: (questionId: string, answer: string) =>
     api.patch<MeetingQuestion>(`/meetings/questions/${questionId}/answer`, { answer }),
+
+  getActivity: (id: string) =>
+    api.get<MeetingActivity[]>(`/meetings/${id}/activity`),
 
   getRisks: (id: string) =>
     api.get<any[]>(`/meetings/${id}/risks`),
