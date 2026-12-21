@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getAuthToken } from '@/lib/api';
+import { getAuthToken, integrationsApi, oauthApi } from '@/lib/api';
+import { connectFailureMessage, useGoogleCodeExchange } from '@/lib/google-connect';
 
 export default function PermissionsPage() {
   const router = useRouter();
@@ -11,6 +12,51 @@ export default function PermissionsPage() {
   const [notificationPermission, setNotificationPermission] = useState<PermissionState>('prompt');
   const [micError, setMicError] = useState<string | null>(null);
   const [authState, setAuthState] = useState<'checking' | 'redirecting' | 'ready'>('checking');
+  const [calendar, setCalendar] = useState<{ connected: boolean; canUseCalendar: boolean } | null>(null);
+  const [calendarChecking, setCalendarChecking] = useState(false);
+  const [calendarBusy, setCalendarBusy] = useState(false);
+  const [calendarError, setCalendarError] = useState('');
+
+  const loadCalendarStatus = useCallback(async () => {
+    try {
+      setCalendarChecking(true);
+      const response = await integrationsApi.getGoogleStatus();
+      setCalendar({ connected: response.data.connected, canUseCalendar: response.data.canUseCalendar });
+    } catch {
+      setCalendar(null);
+    } finally {
+      setCalendarChecking(false);
+    }
+  }, []);
+
+  const exchange = useGoogleCodeExchange(loadCalendarStatus);
+
+  const startCalendarConnect = async () => {
+    setCalendarError('');
+    try {
+      setCalendarBusy(true);
+      const response = await oauthApi.getGoogleUrl('calendar');
+      if (!response.data.authUrl) {
+        setCalendarError('Google returned no authorisation URL. Please try again.');
+        return;
+      }
+      window.location.href = response.data.authUrl;
+    } catch (error) {
+      setCalendarError(connectFailureMessage(error));
+    } finally {
+      setCalendarBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (step === 3) loadCalendarStatus();
+  }, [step, loadCalendarStatus]);
+
+  const calendarNotice = exchange.state === 'connected'
+    ? { tone: 'ok', text: 'Google calendar access connected.' }
+    : exchange.error || calendarError
+      ? { tone: 'bad', text: exchange.error || calendarError }
+      : null;
 
   useEffect(() => {
     const token = getAuthToken();
@@ -216,15 +262,47 @@ export default function PermissionsPage() {
               <p className="text-gray-600 mb-4">
                 Connect your calendar to automatically attach meeting notes to calendar events. This is optional and can be enabled later.
               </p>
+              <div className="text-sm text-gray-500">
+                {calendarChecking && <span>Checking your Google connection...</span>}
+                {!calendarChecking && calendar?.canUseCalendar && (
+                  <span className="text-green-600">Calendar access connected</span>
+                )}
+                {!calendarChecking && calendar && !calendar.canUseCalendar && calendar.connected && (
+                  <span className="text-amber-600">Google is linked, but without calendar access.</span>
+                )}
+                {!calendarChecking && calendar && !calendar.connected && (
+                  <span>Not connected yet</span>
+                )}
+              </div>
             </div>
+
+            {calendarNotice && (
+              <p
+                className={`rounded-lg px-4 py-3 text-sm ${
+                  calendarNotice.tone === 'ok' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+                }`}
+              >
+                {calendarNotice.text}
+              </p>
+            )}
 
             <button
               onClick={() => {
-                setStep(4);
+                if (calendar?.canUseCalendar) setStep(4);
+                else startCalendarConnect();
               }}
-              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 font-semibold"
+              disabled={calendarChecking || calendarBusy || exchange.state === 'exchanging'}
+              className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
             >
-              Connect Calendar
+              {calendarChecking
+                ? 'Checking...'
+                : exchange.state === 'exchanging'
+                  ? 'Connecting...'
+                  : calendarBusy
+                    ? 'Opening Google...'
+                    : calendar?.canUseCalendar
+                      ? 'Continue'
+                      : 'Connect Calendar'}
             </button>
 
             <button

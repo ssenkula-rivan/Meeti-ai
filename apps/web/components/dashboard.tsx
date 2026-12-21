@@ -465,11 +465,11 @@ export function TopBar({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-label="Account menu"
-            className={`flex items-center gap-2.5 rounded-xl py-1 pl-1 transition sm:pr-2.5 ${
+            className={`flex items-center gap-2.5 rounded-xl px-1 py-0.5 transition sm:pr-2.5 ${
               menuOpen ? 'bg-surface-soft' : 'hover:bg-surface-soft'
             }`}
           >
-            <AccountAvatar name={userName} photoUrl={photoUrl} className="h-9 w-9 ring-2 ring-primary/25" />
+            <AccountAvatar name={userName} photoUrl={photoUrl} className="h-10 w-10 shrink-0 ring-2 ring-primary/25" />
             <span className="hidden text-left sm:block">
               <span className="block text-[13px] font-semibold leading-tight text-foreground">{userName || 'Account'}</span>
               <span className="block text-[11px] leading-tight text-muted-foreground">{role || 'Workspace member'}</span>

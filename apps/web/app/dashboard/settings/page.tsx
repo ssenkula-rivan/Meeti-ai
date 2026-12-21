@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, oauthApi, type Profile, getAuthToken, clearAuthToken} from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
+import { useGoogleCodeExchange } from '@/lib/google-connect';
 import { OUTPUT_LANGUAGES, withSelected } from '@/lib/languages';
 import { resetDocumentLanguage, setDocumentLanguage } from '@/lib/document-language';
 
@@ -104,6 +105,15 @@ export default function SettingsPage() {
       console.error('Failed to disconnect Google:', error);
     }
   };
+
+  const googleExchange = useGoogleCodeExchange(() => {
+    loadGoogleStatus();
+    setMessage({ tone: 'info', text: 'Google account connected.' });
+  });
+
+  useEffect(() => {
+    if (googleExchange.error) setMessage({ tone: 'error', text: googleExchange.error });
+  }, [googleExchange.error]);
 
   const interfaceOptions = withSelected(OUTPUT_LANGUAGES, formData.preferredLanguage);
   const notesOptions = withSelected(OUTPUT_LANGUAGES, formData.outputLanguage);
