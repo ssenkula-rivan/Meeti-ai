@@ -28,7 +28,6 @@ export default function DocumentRoot({
 
   return (
     <html lang={lang} suppressHydrationWarning>
-      {/* eslint-disable-next-line @next/next/no-head-element */}
       <head>
         <meta name="mobile-web-app-capable" content="yes" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
