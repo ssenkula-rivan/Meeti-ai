@@ -920,13 +920,13 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
         </div>
 
         <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <section className="overflow-hidden rounded-2xl bg-ink text-white shadow-panel">
-            <div className="flex items-center justify-between px-5 pt-4 text-xs text-white/70">
+          <section className="overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-card">
+            <div className="flex items-center justify-between px-5 pt-4 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-2"><Icon.Video className="h-4 w-4" /> {prettyType(meeting.meeting_type)} · {meeting.title}</span>
               <span className="font-medium">{segments.length ? `${clock(totalDuration)} · ${segments.length} passages` : 'No recording yet'}</span>
             </div>
             <div className="px-5 py-6">
-              <div className="rounded-xl bg-white/95 p-5 text-foreground">
+              <div className="rounded-xl border border-border bg-surface-soft p-5 text-foreground">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-primary">{prettyType(meeting.meeting_type)} · {new Date(startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>
                 {headline ? (
                   <h2 className="mt-2 text-[22px] font-bold leading-snug tracking-tight">{headline}</h2>
@@ -941,7 +941,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
               </div>
             </div>
             {meeting.audio_url ? (
-              <div className="flex items-center gap-4 border-t border-white/10 px-5 py-3.5">
+              <div className="flex items-center gap-4 border-t border-border px-5 py-3.5">
                 <audio
                   ref={audioRef}
                   src={meeting.audio_url}
@@ -949,28 +949,28 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                   onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
                   onEnded={() => setIsPlaying(false)}
                 />
-                <button onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20">
+                <button onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition hover:bg-primary/20">
                   {isPlaying ? (
                     <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
                   ) : (
                     <Icon.PlaySolid className="h-4 w-4" />
                   )}
                 </button>
-                <span className="font-mono text-xs text-white/80">{clock(currentTime)} / {clock(totalDuration)}</span>
+                <span className="font-mono text-xs text-muted-foreground">{clock(currentTime)} / {clock(totalDuration)}</span>
                 <input
                   type="range"
                   min={0}
                   max={totalDuration || 100}
                   value={currentTime}
                   onChange={(e) => seek(Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/20 accent-white"
+                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-surface-soft accent-primary"
                 />
                 <div className="flex items-center gap-1">
                   {[1, 1.25, 1.5, 2].map((value) => (
                     <button
                       key={value}
                       onClick={() => changeRate(value)}
-                      className={`rounded px-1.5 py-0.5 font-mono text-xs ${rate === value ? 'bg-white/20 font-bold text-white' : 'text-white/60 hover:text-white'}`}
+                      className={`rounded px-1.5 py-0.5 font-mono text-xs ${rate === value ? 'bg-primary/10 font-bold text-primary' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                       {value}x
                     </button>
@@ -978,9 +978,9 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between border-t border-white/10 px-5 py-3.5 text-xs text-white/70">
+              <div className="flex items-center justify-between border-t border-border px-5 py-3.5 text-xs text-muted-foreground">
                 <span>No audio attached to this meeting yet.</span>
-                <button onClick={() => router.push(`/dashboard/meetings/${meeting.id}/record`)} className="font-semibold text-white hover:underline">Record or upload</button>
+                <button onClick={() => router.push(`/dashboard/meetings/${meeting.id}/record`)} className="font-semibold text-primary hover:underline">Record or upload</button>
               </div>
             )}
           </section>
