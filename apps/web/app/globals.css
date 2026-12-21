@@ -242,9 +242,20 @@ html.dark :is(input, select, textarea) {
 }
 
 
+@keyframes meeti-greeting-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.meeti-greeting {
+  animation: meeti-greeting-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+
 @media (prefers-reduced-motion: reduce) {
   .meeti-marquee > div,
   .meeti-gradient-pan,
+  .meeti-greeting,
   .meeti-install-sheet { animation: none !important; }
 }
 

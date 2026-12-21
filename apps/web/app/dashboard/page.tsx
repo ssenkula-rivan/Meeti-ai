@@ -264,15 +264,23 @@ export default function DashboardPage() {
                               </td>
                               <td className="px-4 py-4 text-muted-foreground">{mins ? `${mins} min` : '--'}</td>
                               <td className="px-6 py-4">
-                                <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${tone.cls}`}>
+                                <Link
+                                  href={`/dashboard/meetings/${m.id}`}
+                                  title={`Open ${m.title}`}
+                                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition hover:ring-1 hover:ring-current ${tone.cls}`}
+                                >
                                   {tone.icon}
                                   {tone.label}
-                                </span>
+                                </Link>
                               </td>
                               <td className="px-4 py-4 text-right">
-                                <button aria-label="Meeting actions" className="rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-surface-soft hover:text-foreground group-hover:opacity-100">
+                                <Link
+                                  href={`/dashboard/meetings/${m.id}`}
+                                  aria-label={`Open ${m.title}`}
+                                  className="inline-flex rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-surface-soft hover:text-foreground group-hover:opacity-100"
+                                >
                                   <Icon.More className="h-5 w-5" />
-                                </button>
+                                </Link>
                               </td>
                             </tr>
                           );

@@ -21,6 +21,26 @@ function isLightOnlyPath(pathname: string | null) {
   return LIGHT_ONLY_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+function systemTheme(): Theme {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
+  return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light';
+}
+
+function storedTheme(): Theme | null {
+  try {
+    const value = localStorage.getItem(STORAGE_KEY);
+    return value === 'light' || value === 'dark' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function preferredTheme(): Theme {
+  return storedTheme() ?? systemTheme();
+}
+
 type ThemeContextValue = {
   theme: Theme;
   setTheme: (t: Theme) => void;
@@ -41,10 +61,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const lightOnly = isLightOnlyPath(pathname);
 
+  useLayoutEffect(() => {
+    setThemeState(preferredTheme());
+  }, []);
+
   useEffect(() => {
-    const stored = (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? null;
-    const initial: Theme = stored === 'light' || stored === 'dark' ? stored : 'light';
-    setThemeState(initial);
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(DARK_QUERY);
+    const onChange = () => {
+      if (storedTheme()) return;
+      setThemeState(systemTheme());
+    };
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', onChange);
+      return () => query.removeEventListener('change', onChange);
+    }
+    query.addListener(onChange);
+    return () => query.removeListener(onChange);
   }, []);
 
   useLayoutEffect(() => {
@@ -53,7 +86,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t);
-    localStorage.setItem(STORAGE_KEY, t);
+    try {
+      localStorage.setItem(STORAGE_KEY, t);
+    } catch {}
     applyTheme(t);
   }, []);
 

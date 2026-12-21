@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, oauthApi, setAuthToken } from '@/lib/api';
@@ -18,6 +18,24 @@ const eyeSvg = {
   strokeLinejoin: 'round' as const,
 };
 
+const greetings = [
+  'Good to see you again!',
+  'Great to have you here!',
+  'Ready to make every meeting count?',
+  'Your workspace awaits.',
+  'Let’s turn conversations into action.',
+  'Pick up where you left off.',
+  'Your ideas deserve great notes.',
+  'Stay focused. Stay organized.',
+  'Every great idea starts with a conversation.',
+  'Make today more productive.',
+  'Your meetings, notes and ideas—all in one place.',
+  'Turn every discussion into meaningful progress.',
+  'Ready for another productive day?',
+  'Let’s make your next meeting meaningful.',
+  'Your next great idea starts here.',
+];
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -26,6 +44,13 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [greetingIndex, setGreetingIndex] = useState(0);
+
+  useEffect(() => {
+    const hold = 3600 + greetings[greetingIndex].length * 55;
+    const timer = setTimeout(() => setGreetingIndex((value) => (value + 1) % greetings.length), hold);
+    return () => clearTimeout(timer);
+  }, [greetingIndex]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,7 +104,7 @@ export default function LoginPage() {
       </header>
 
       <div className="flex flex-1">
-        <div className="w-full lg:w-1/2">
+        <div className="hidden lg:block lg:w-1/2">
           <AuthBrandPanel
             eyebrow="Your AI meeting assistant"
             headline={<>Pick up where<br />you left off.</>}
@@ -90,7 +115,17 @@ export default function LoginPage() {
         <div className="flex w-full items-center justify-center px-6 py-12 lg:w-1/2 lg:px-12">
           <div className="w-full max-w-md">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary">Welcome back</p>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Good to see you again.</h1>
+            <h1 className="mt-3 grid text-3xl font-bold tracking-tight sm:text-4xl">
+              {greetings.map((line, index) => (
+                <span
+                  key={line}
+                  aria-hidden={index === greetingIndex ? undefined : true}
+                  className={index === greetingIndex ? 'meeti-greeting col-start-1 row-start-1' : 'invisible col-start-1 row-start-1'}
+                >
+                  {line}
+                </span>
+              ))}
+            </h1>
             <p className="mt-2 text-muted-foreground">Log in to keep your conversations moving forward.</p>
 
             <button

@@ -7,7 +7,7 @@ import { AUTO_DETECT, LANGUAGES } from '@/lib/languages';
 import { LANGUAGE_STORAGE_KEY } from '@/lib/document-language';
 
 const themeInitScript = `
-(function(){var r=document.documentElement;r.classList.add('js');try{var p=location.pathname;var app=false;var a=['/dashboard','/onboarding','/permissions'];for(var i=0;i<a.length;i++){if(p===a[i]||p.indexOf(a[i]+'/')===0){app=true;break;}}var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t='light';}r.classList.toggle('dark',t==='dark'&&!app);}catch(e){r.classList.remove('dark');}})();
+(function(){var r=document.documentElement;r.classList.add('js');try{var p=location.pathname;var app=false;var a=['/dashboard','/onboarding','/permissions'];for(var i=0;i<a.length;i++){if(p===a[i]||p.indexOf(a[i]+'/')===0){app=true;break;}}var t=localStorage.getItem('meeti-theme');if(t!=='light'&&t!=='dark'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}r.classList.toggle('dark',t==='dark'&&!app);}catch(e){r.classList.remove('dark');}})();
 `;
 
 const INTERFACE_CODES = LANGUAGES.map((lang) => lang.code).filter((code) => code !== AUTO_DETECT);

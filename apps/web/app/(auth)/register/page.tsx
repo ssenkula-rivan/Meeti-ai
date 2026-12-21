@@ -70,7 +70,7 @@ export default function RegisterPage() {
       </header>
 
       <div className="flex flex-1">
-        <div className="w-full lg:w-1/2">
+        <div className="hidden lg:block lg:w-1/2">
           <AuthBrandPanel
             eyebrow="Your AI meeting assistant"
             headline={<>Less notes.<br />More focus.</>}

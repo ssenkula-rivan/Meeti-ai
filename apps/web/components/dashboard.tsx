@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useState } from 'react';
-import { usePathname } from 'next/navigation';
-import { actionItemsApi, type UserProfileResponse } from '@/lib/api';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { actionItemsApi, authApi, clearAuthToken, type UserProfileResponse } from '@/lib/api';
 import { LogoMark } from '@/components/logo';
 
 
@@ -139,6 +139,12 @@ export const Icon = {
   ),
   Sliders: ({ className = base }: IconProps) => (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="14" cy="18" r="2" /></svg>
+  ),
+  Logout: ({ className = base }: IconProps) => (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></svg>
+  ),
+  Close: ({ className = 'h-4 w-4' }: IconProps) => (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
   ),
 };
 
@@ -340,25 +346,95 @@ export function Sidebar({
   );
 }
 
-export function TopBar({
-  userName,
-  role,
-  search,
+const ACCOUNT_MENU: { href: string; label: string; icon: (p: IconProps) => JSX.Element }[] = [
+  { href: '/dashboard/billing', label: 'Billing & plan', icon: Icon.TrendUp },
+  { href: '/dashboard/organizations', label: 'Team members', icon: Icon.Users },
+  { href: '/dashboard/integrations', label: 'Integrations', icon: Icon.Plug },
+  { href: '/dashboard/developer', label: 'API & webhooks', icon: Icon.Link },
+  { href: '/dashboard/support', label: 'Help & support', icon: Icon.Help },
+];
+
+function AccountAvatar({
+  name,
   photoUrl,
+  className,
+  textClass = 'text-xs',
 }: {
-  userName?: string;
-  role?: string;
-  search?: React.ReactNode;
+  name?: string;
   photoUrl?: string;
+  className: string;
+  textClass?: string;
 }) {
-  const crumbs = useCrumbs();
-  const initials = (userName || 'User')
+  const initials = (name || 'User')
     .trim()
     .split(/\s+/)
     .slice(0, 2)
     .map((p) => p[0])
     .join('')
     .toUpperCase();
+  return photoUrl ? (
+    <img
+      src={photoUrl}
+      alt={name || 'Account'}
+      referrerPolicy="no-referrer"
+      className={`${className} rounded-full object-cover`}
+    />
+  ) : (
+    <span className={`flex ${className} items-center justify-center rounded-full bg-primary/10 font-bold text-primary ${textClass}`}>
+      {initials}
+    </span>
+  );
+}
+
+export function TopBar({
+  userName,
+  role,
+  email,
+  search,
+  photoUrl,
+}: {
+  userName?: string;
+  role?: string;
+  email?: string;
+  search?: React.ReactNode;
+  photoUrl?: string;
+}) {
+  const crumbs = useCrumbs();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!accountRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  const handleSignOut = async () => {
+    setMenuOpen(false);
+    setSigningOut(true);
+    await authApi.logout().catch(() => {});
+    clearAuthToken();
+    router.replace('/login');
+  };
 
   return (
     <header className="sticky top-0 z-20 flex min-h-[68px] items-center gap-4 border-b border-border bg-background/85 px-6 py-3 backdrop-blur">
@@ -382,24 +458,96 @@ export function TopBar({
           <Icon.Bell className="h-5 w-5" />
           <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border-2 border-background bg-primary" />
         </button>
-        <div className="flex items-center gap-2.5 border-l border-border pl-4">
-          {photoUrl ? (
-            <img
-              src={photoUrl}
-              alt={userName || 'Account'}
-              referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-full object-cover ring-2 ring-primary/25"
-            />
-          ) : (
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-primary/25">
-              {initials}
+        <div ref={accountRef} className="relative flex items-center border-l border-border pl-2.5">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label="Account menu"
+            className={`flex items-center gap-2.5 rounded-xl py-1 pl-1 transition sm:pr-2.5 ${
+              menuOpen ? 'bg-surface-soft' : 'hover:bg-surface-soft'
+            }`}
+          >
+            <AccountAvatar name={userName} photoUrl={photoUrl} className="h-9 w-9 ring-2 ring-primary/25" />
+            <span className="hidden text-left sm:block">
+              <span className="block text-[13px] font-semibold leading-tight text-foreground">{userName || 'Account'}</span>
+              <span className="block text-[11px] leading-tight text-muted-foreground">{role || 'Workspace member'}</span>
             </span>
+            <Icon.ChevronDown className={`hidden h-4 w-4 text-muted-foreground transition-transform sm:block ${menuOpen ? 'rotate-180' : ''}`} />
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              aria-label="Account"
+              className="absolute right-0 top-[calc(100%+10px)] w-[min(21rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-panel"
+            >
+              <div className="flex items-start gap-3 bg-surface-soft/70 px-4 py-4">
+                <AccountAvatar name={userName} photoUrl={photoUrl} className="h-11 w-11 ring-2 ring-primary/20" textClass="text-[13px]" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-foreground">{userName || 'Account'}</span>
+                  {email ? <span className="mt-0.5 block truncate text-xs text-muted-foreground">{email}</span> : null}
+                  {role ? (
+                    <span className="mt-1.5 inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{role}</span>
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close account menu"
+                  onClick={() => setMenuOpen(false)}
+                  className="-mr-1 -mt-1 rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground"
+                >
+                  <Icon.Close className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-2">
+                <Link
+                  href="/dashboard/settings"
+                  role="menuitem"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-3 rounded-xl bg-primary/5 px-3 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary/10"
+                >
+                  <Icon.Settings className="h-[18px] w-[18px]" />
+                  <span className="flex-1 truncate">Manage your account</span>
+                  <Icon.Arrow className="h-4 w-4" />
+                </Link>
+              </div>
+
+              <div className="border-t border-border p-2 pt-1">
+                {ACCOUNT_MENU.map((item) => {
+                  const IconCmp = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-surface-soft hover:text-foreground"
+                    >
+                      <IconCmp className="h-[18px] w-[18px]" />
+                      <span className="flex-1 truncate">{item.label}</span>
+                      <Icon.ChevronRight className="h-3.5 w-3.5 opacity-0 transition group-hover:opacity-100" />
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div className="border-t border-border p-2 pt-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleSignOut}
+                  disabled={signingOut}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+                >
+                  <Icon.Logout className="h-[18px] w-[18px]" />
+                  <span className="flex-1 text-left">{signingOut ? 'Signing out…' : 'Sign out'}</span>
+                </button>
+              </div>
+            </div>
           )}
-          <span className="hidden text-left sm:block">
-            <span className="block text-[13px] font-semibold leading-tight text-foreground">{userName || 'Account'}</span>
-            <span className="block text-[11px] leading-tight text-muted-foreground">{role || 'Workspace member'}</span>
-          </span>
-          <Icon.ChevronDown className="hidden h-4 w-4 text-muted-foreground sm:block" />
         </div>
       </div>
     </header>
