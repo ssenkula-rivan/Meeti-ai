@@ -169,6 +169,20 @@ export interface VerificationToken {
   created_at: Date;
 }
 
+export type OAuthFlowPurpose = 'login' | 'connect';
+
+export interface OAuthState {
+  id: string;
+  user_id: string | null;
+  purpose: OAuthFlowPurpose;
+  scopes: string | null;
+  state_hash: string;
+  code_verifier: string | null;
+  expires_at: Date;
+  consumed_at?: Date | null;
+  created_at: Date;
+}
+
 export interface AuditLog {
   id: string;
   user_id?: string;

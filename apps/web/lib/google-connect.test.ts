@@ -98,41 +98,34 @@ describe('resolveGoogleOutcome', () => {
   const intent = { flow: 'connect' as const, state: 'abc123', returnTo: '/permissions' };
 
   it('reports a cancelled consent instead of inventing a success', () => {
-    expect(resolveGoogleOutcome('?error=access_denied&state=abc123', intent, true)).toEqual({ kind: 'denied' });
+    expect(resolveGoogleOutcome('?error=access_denied&state=abc123', intent)).toEqual({ kind: 'denied' });
   });
 
   it('stays idle when Google returned nothing to exchange', () => {
-    expect(resolveGoogleOutcome('?tab=google', intent, true)).toEqual({ kind: 'idle' });
+    expect(resolveGoogleOutcome('?tab=google', intent)).toEqual({ kind: 'idle' });
   });
 
   it('refuses a code whose state is not the one this browser asked for', () => {
-    expect(resolveGoogleOutcome('?code=xyz&state=other', intent, true)).toEqual({ kind: 'mismatch' });
+    expect(resolveGoogleOutcome('?code=xyz&state=other', intent)).toEqual({ kind: 'mismatch' });
   });
 
-  it('exchanges for the flow the button asked for', () => {
-    expect(resolveGoogleOutcome('?code=xyz&state=abc123', intent, true)).toEqual({
+  it('exchanges for the flow the button asked for and carries the state back', () => {
+    expect(resolveGoogleOutcome('?code=xyz&state=abc123', intent)).toEqual({
       kind: 'exchange',
       code: 'xyz',
+      state: 'abc123',
       flow: 'connect',
       returnTo: '/permissions',
     });
   });
 
-  it('links a returning visitor to their own settings when the intent is gone', () => {
-    expect(resolveGoogleOutcome('?code=xyz&state=abc123', null, true)).toEqual({
-      kind: 'exchange',
-      code: 'xyz',
-      flow: 'connect',
-      returnTo: '/dashboard/settings',
-    });
+  it('refuses a code that arrives with no intent stored in this browser', () => {
+    expect(resolveGoogleOutcome('?code=xyz&state=abc123', null)).toEqual({ kind: 'mismatch' });
   });
 
-  it('signs in a visitor with no session when the intent is gone', () => {
-    expect(resolveGoogleOutcome('?code=xyz', null, false)).toEqual({
-      kind: 'exchange',
-      code: 'xyz',
-      flow: 'login',
-      returnTo: '/dashboard',
+  it('refuses a code when the stored intent carries no state', () => {
+    expect(resolveGoogleOutcome('?code=xyz&state=abc123', { ...intent, state: '' })).toEqual({
+      kind: 'mismatch',
     });
   });
 });

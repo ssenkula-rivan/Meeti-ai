@@ -1,16 +1,22 @@
 import { Router } from 'express';
-import { OAuth2Client } from 'google-auth-library';
+import { createHash, randomBytes } from 'crypto';
+import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
 import axios from 'axios';
 import {
   Database,
   Queryable,
   UserRepository,
+  OAuthStateRepository,
+  OAuthState,
+  OAuthFlowPurpose,
   IUserIdentityRepository,
   IUserProfileRepository,
+  IOAuthStateRepository,
 } from '@meeti/database';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { rateLimit } from '../middleware/rate-limit';
 import jwt from 'jsonwebtoken';
 import { encryptSecret } from '../lib/crypto';
 
@@ -18,6 +24,7 @@ const router = Router();
 const db: Queryable = new Database(config.database);
 const userRepo: IUserIdentityRepository & Pick<IUserProfileRepository, 'createProfile'> =
   new UserRepository(db);
+const oauthStateRepo: IOAuthStateRepository = new OAuthStateRepository(db);
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID,
@@ -25,41 +32,155 @@ const googleClient = new OAuth2Client(
   process.env.GOOGLE_REDIRECT_URI
 );
 
-router.get('/google/url', (req, res) => {
-  if (!process.env.GOOGLE_CLIENT_ID) {
-    throw new AppError(500, 'Google OAuth not configured');
-  }
+const STATE_TTL_MS = 10 * 60 * 1000;
+const PURGE_INTERVAL_MS = 15 * 60 * 1000;
+let lastPurgeAt = 0;
 
-  const state = Math.random().toString(36).substring(2, 15);
-  const requestedScopes = req.query.scopes as string || 'basic';
-  
-  let scopes = [
+const exchangeLimit = rateLimit({
+  name: 'google-exchange',
+  windowMs: config.security.rateLimit.authWindowMs,
+  max: Math.max(config.security.rateLimit.authMax, 30),
+  message: 'Too many Google authorisation attempts. Please try again later.',
+  failOpen: false,
+});
+
+function hashState(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function challengeFrom(verifier: string): string {
+  return createHash('sha256').update(verifier).digest('base64url');
+}
+
+function resolveRequester(req: { headers: Record<string, unknown> }): string | null {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+  try {
+    const payload = jwt.verify(header.slice(7).trim(), config.jwt.secret) as { userId?: string };
+    return typeof payload.userId === 'string' ? payload.userId : null;
+  } catch {
+    return null;
+  }
+}
+
+async function consumeState(
+  rawState: unknown,
+  purpose: OAuthFlowPurpose,
+  userId?: string | null
+): Promise<OAuthState> {
+  if (typeof rawState !== 'string' || rawState.length < 16) {
+    throw new AppError(400, 'Missing OAuth state. Start the Google flow again.');
+  }
+  const row = await oauthStateRepo.consume(hashState(rawState), purpose, userId);
+  if (!row) {
+    throw new AppError(400, 'That Google authorisation link was expired or already used. Start again.');
+  }
+  return row;
+}
+
+function logOAuthFailure(scope: string, error: unknown): void {
+  const err = error as { response?: { status?: number }; message?: string };
+  const status = err?.response?.status ? ` (HTTP ${err.response.status})` : '';
+  const reason = String(err?.message || 'unknown error').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
+  console.error(`${scope}: ${reason.slice(0, 200)}${status}`);
+}
+
+function googleScopes(requested: string): string[] {
+  const scopes = [
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
   ];
-  
-  if (requestedScopes === 'full' || requestedScopes === 'drive') {
+  if (requested === 'full' || requested === 'drive') {
     scopes.push('https://www.googleapis.com/auth/drive.file');
   }
-  if (requestedScopes === 'full' || requestedScopes === 'gmail') {
+  if (requested === 'full' || requested === 'gmail') {
     scopes.push('https://www.googleapis.com/auth/gmail.send');
   }
-  if (requestedScopes === 'full' || requestedScopes === 'calendar') {
+  if (requested === 'full' || requested === 'calendar') {
     scopes.push('https://www.googleapis.com/auth/calendar.events');
   }
-  
-  const authUrl = googleClient.generateAuthUrl({
-    access_type: 'offline',
-    scope: scopes,
-    state,
-  });
+  return scopes;
+}
 
-  res.json({ authUrl, state });
+async function fetchGoogleIdentity(accessToken: string): Promise<any> {
+  let response;
+  try {
+    response = await axios.get('https://www.googleapis.com/oauth2/v2/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  } catch (error) {
+    logOAuthFailure('Google identity lookup failed', error);
+    throw new AppError(400, 'Google rejected this sign-in. Please start again.');
+  }
+  const identity = response.data;
+  if (!identity?.id || !identity?.email) {
+    throw new AppError(502, 'Google did not return an account identity.');
+  }
+  if (identity.verified_email !== true) {
+    throw new AppError(403, 'Google reports this email address as unverified, so it cannot be used.');
+  }
+  return identity;
+}
+
+async function redeemCode(issued: OAuthState, code: string): Promise<any> {
+  try {
+    const result = issued.code_verifier
+      ? await googleClient.getToken({ code, codeVerifier: issued.code_verifier })
+      : await googleClient.getToken(code);
+    googleClient.setCredentials(result.tokens);
+    return result.tokens;
+  } catch (error) {
+    logOAuthFailure('Google code exchange failed', error);
+    throw new AppError(400, 'Google refused this authorisation code. Please start the sign-in again.');
+  }
+}
+
+router.get('/google/url', exchangeLimit, async (req, res, next) => {
+  try {
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      throw new AppError(500, 'Google OAuth not configured');
+    }
+
+    const requester = resolveRequester(req);
+    const purpose: OAuthFlowPurpose = requester ? 'connect' : 'login';
+    const requestedScopes = (req.query.scopes as string) || 'basic';
+    const scopes = googleScopes(requestedScopes);
+    const state = randomBytes(24).toString('base64url');
+    const codeVerifier = randomBytes(32).toString('base64url');
+
+    await oauthStateRepo.issue({
+      stateHash: hashState(state),
+      purpose,
+      userId: requester,
+      scopes: requestedScopes,
+      codeVerifier,
+      expiresAt: new Date(Date.now() + STATE_TTL_MS),
+    });
+
+    if (Date.now() - lastPurgeAt > PURGE_INTERVAL_MS) {
+      lastPurgeAt = Date.now();
+      oauthStateRepo.purgeExpired().catch(() => undefined);
+    }
+
+    const authUrl = googleClient.generateAuthUrl({
+      access_type: 'offline',
+      prompt: 'consent',
+      scope: scopes,
+      state,
+      code_challenge: challengeFrom(codeVerifier),
+      code_challenge_method: CodeChallengeMethod.S256,
+    });
+
+    res.json({ authUrl, state });
+  } catch (error) {
+    logOAuthFailure('Google auth url error', error);
+    next(error);
+  }
 });
 
-router.post('/google/callback', async (req, res, next) => {
+router.post('/google/callback', exchangeLimit, async (req, res, next) => {
   try {
-    const { code } = req.body;
+    const { code, state } = req.body || {};
 
     if (!code) {
       throw new AppError(400, 'Authorization code is required');
@@ -69,21 +190,13 @@ router.post('/google/callback', async (req, res, next) => {
       throw new AppError(500, 'Google OAuth not configured');
     }
 
-    const { tokens } = await googleClient.getToken(code);
-    googleClient.setCredentials(tokens);
+    const issued = await consumeState(state, 'login');
 
-    const userInfoResponse = await axios.get(
-      'https://www.googleapis.com/oauth2/v2/userinfo',
-      {
-        headers: {
-          Authorization: `Bearer ${tokens.access_token}`,
-        },
-      }
-    );
+    const tokens = await redeemCode(issued, code);
 
-    const googleUser = userInfoResponse.data;
-    const email = googleUser.email;
-    const googleId = googleUser.id;
+    const googleUser = await fetchGoogleIdentity(tokens.access_token as string);
+    const email = String(googleUser.email).toLowerCase();
+    const googleId = String(googleUser.id);
 
     const existingOAuth = await db.queryOne(
       'SELECT * FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2',
@@ -92,6 +205,7 @@ router.post('/google/callback', async (req, res, next) => {
 
     tokens.access_token = encryptSecret(tokens.access_token) as string;
     if (tokens.refresh_token) tokens.refresh_token = encryptSecret(tokens.refresh_token) as string;
+    const grantedScope = typeof tokens.scope === 'string' ? tokens.scope : googleScopes(issued.scopes || 'basic').join(' ');
 
     let user;
     let isNewUser = false;
@@ -104,19 +218,25 @@ router.post('/google/callback', async (req, res, next) => {
 
       await db.query(
         `UPDATE oauth_accounts 
-         SET access_token = $1, refresh_token = $2, expires_at = $3, updated_at = NOW()
-         WHERE id = $4`,
-        [tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, existingOAuth.id]
+         SET access_token = $1, refresh_token = $2, expires_at = $3, scope = $4, updated_at = NOW()
+         WHERE id = $5`,
+        [tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, grantedScope, existingOAuth.id]
       );
     } else {
       const existingUser = await userRepo.findByEmail(email);
-      
+
       if (existingUser) {
+        if (existingUser.email_verified !== true) {
+          throw new AppError(
+            409,
+            'This Meeti account still has an unverified email address. Sign in with your password and connect Google from Settings.'
+          );
+        }
         user = existingUser;
         await db.query(
-          `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [user.id, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null]
+          `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scope)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [user.id, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, grantedScope]
         );
       } else {
         user = await userRepo.create(email);
@@ -133,9 +253,9 @@ router.post('/google/callback', async (req, res, next) => {
         });
 
         await db.query(
-          `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [user.id, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null]
+          `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scope)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [user.id, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, grantedScope]
         );
 
         await db.query('UPDATE users SET email_verified = true WHERE id = $1', [user.id]);
@@ -164,33 +284,25 @@ router.post('/google/callback', async (req, res, next) => {
       isNewUser,
     });
   } catch (error) {
-    console.error('Google OAuth error:', error);
+    logOAuthFailure('Google OAuth error', error);
     next(error);
   }
 });
 
-router.post('/google/connect', authenticate, async (req: AuthRequest, res, next) => {
+router.post('/google/connect', authenticate, exchangeLimit, async (req: AuthRequest, res, next) => {
   try {
-    const { code } = req.body;
+    const { code, state } = req.body || {};
 
     if (!code) {
       throw new AppError(400, 'Authorization code is required');
     }
 
-    const { tokens } = await googleClient.getToken(code);
-    googleClient.setCredentials(tokens);
+    const issued = await consumeState(state, 'connect', req.userId);
 
-    const userInfoResponse = await axios.get(
-      'https://www.googleapis.com/oauth2/v2/userinfo',
-      {
-        headers: {
-          Authorization: `Bearer ${tokens.access_token}`,
-        },
-      }
-    );
+    const tokens = await redeemCode(issued, code);
 
-    const googleUser = userInfoResponse.data;
-    const googleId = googleUser.id;
+    const googleUser = await fetchGoogleIdentity(tokens.access_token as string);
+    const googleId = String(googleUser.id);
 
     const existingOAuth = await db.queryOne(
       'SELECT * FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2',
@@ -203,25 +315,26 @@ router.post('/google/connect', authenticate, async (req: AuthRequest, res, next)
 
     tokens.access_token = encryptSecret(tokens.access_token) as string;
     if (tokens.refresh_token) tokens.refresh_token = encryptSecret(tokens.refresh_token) as string;
+    const grantedScope = typeof tokens.scope === 'string' ? tokens.scope : null;
 
     if (existingOAuth) {
       await db.query(
         `UPDATE oauth_accounts 
-         SET access_token = $1, refresh_token = $2, expires_at = $3, updated_at = NOW()
-         WHERE id = $4`,
-        [tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, existingOAuth.id]
+         SET access_token = $1, refresh_token = $2, expires_at = $3, scope = $4, updated_at = NOW()
+         WHERE id = $5`,
+        [tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, grantedScope, existingOAuth.id]
       );
     } else {
       await db.query(
-        `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [req.userId, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null]
+        `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scope)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [req.userId, 'google', googleId, tokens.access_token, tokens.refresh_token, tokens.expiry_date ? new Date(tokens.expiry_date) : null, grantedScope]
       );
     }
 
     res.json({ success: true });
   } catch (error) {
-    console.error('Google connect error:', error);
+    logOAuthFailure('Google connect error', error);
     next(error);
   }
 });
@@ -242,7 +355,7 @@ router.delete('/google', authenticate, async (req: AuthRequest, res, next) => {
 router.get('/accounts', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const accounts = await db.query(
-      'SELECT provider, provider_user_id, created_at FROM oauth_accounts WHERE user_id = $1',
+      'SELECT provider, provider_user_id, scope, created_at FROM oauth_accounts WHERE user_id = $1',
       [req.userId]
     );
 

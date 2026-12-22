@@ -40,6 +40,20 @@ CREATE TABLE oauth_accounts (
 
 CREATE INDEX idx_oauth_user ON oauth_accounts(user_id);
 
+CREATE TABLE oauth_states (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  purpose VARCHAR(16) NOT NULL CHECK (purpose IN ('login', 'connect')),
+  scopes VARCHAR(32),
+  state_hash VARCHAR(64) NOT NULL UNIQUE,
+  code_verifier TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_oauth_states_live ON oauth_states(expires_at) WHERE consumed_at IS NULL;
+
 CREATE TABLE verification_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

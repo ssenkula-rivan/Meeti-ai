@@ -272,11 +272,11 @@ export const oauthApi = {
   getGoogleUrl: (scopes: 'basic' | 'full' = 'basic') =>
     api.get<{ authUrl: string; state: string }>('/oauth/google/url', { params: { scopes } }),
 
-  handleGoogleCallback: (code: string) =>
-    api.post<{ user: User; token: string; isNewUser: boolean }>('/oauth/google/callback', { code }),
+  handleGoogleCallback: (code: string, state: string) =>
+    api.post<{ user: User; token: string; isNewUser: boolean }>('/oauth/google/callback', { code, state }),
 
-  connectGoogle: (code: string) =>
-    api.post<{ success: boolean }>('/oauth/google/connect', { code }),
+  connectGoogle: (code: string, state: string) =>
+    api.post<{ success: boolean }>('/oauth/google/connect', { code, state }),
 
   disconnectGoogle: () =>
     api.delete('/oauth/google'),
