@@ -242,7 +242,7 @@ export default function PermissionsPage() {
             </button>
 
             <button
-              onClick={handleSkipCalendar}
+              onClick={() => setStep(3)}
               className="w-full border border-gray-300 text-gray-700 py-3 rounded-lg hover:bg-gray-50 font-semibold"
             >
               Skip for now
