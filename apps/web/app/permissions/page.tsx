@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getAuthToken, integrationsApi, oauthApi } from '@/lib/api';
-import { connectFailureMessage, useGoogleCodeExchange } from '@/lib/google-connect';
+import { getAuthToken, integrationsApi } from '@/lib/api';
+import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
 
 export default function PermissionsPage() {
   const router = useRouter();
@@ -16,6 +16,7 @@ export default function PermissionsPage() {
   const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [calendarError, setCalendarError] = useState('');
+  const [returnNotice, setReturnNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
   const loadCalendarStatus = useCallback(async () => {
     try {
@@ -29,18 +30,12 @@ export default function PermissionsPage() {
     }
   }, []);
 
-  const exchange = useGoogleCodeExchange(loadCalendarStatus);
-
   const startCalendarConnect = async () => {
     setCalendarError('');
     try {
       setCalendarBusy(true);
-      const response = await oauthApi.getGoogleUrl('calendar');
-      if (!response.data.authUrl) {
-        setCalendarError('Google returned no authorisation URL. Please try again.');
-        return;
-      }
-      window.location.href = response.data.authUrl;
+      const message = await beginGoogleRedirect('calendar', { flow: 'connect', returnTo: '/permissions' });
+      if (message) setCalendarError(message);
     } catch (error) {
       setCalendarError(connectFailureMessage(error));
     } finally {
@@ -49,14 +44,18 @@ export default function PermissionsPage() {
   };
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const notice = readGoogleNotice(window.location.search);
+    if (notice) setReturnNotice({ tone: notice === 'connected' ? 'ok' : 'bad', text: GOOGLE_NOTICE_COPY[notice] });
+  }, []);
+
+  useEffect(() => {
     if (step === 3) loadCalendarStatus();
   }, [step, loadCalendarStatus]);
 
-  const calendarNotice = exchange.state === 'connected'
-    ? { tone: 'ok', text: 'Google calendar access connected.' }
-    : exchange.error || calendarError
-      ? { tone: 'bad', text: exchange.error || calendarError }
-      : null;
+  const calendarNotice = calendarError
+    ? { tone: 'bad', text: calendarError }
+    : returnNotice;
 
   useEffect(() => {
     const token = getAuthToken();
@@ -291,18 +290,16 @@ export default function PermissionsPage() {
                 if (calendar?.canUseCalendar) setStep(4);
                 else startCalendarConnect();
               }}
-              disabled={calendarChecking || calendarBusy || exchange.state === 'exchanging'}
+              disabled={calendarChecking || calendarBusy}
               className="w-full bg-violet-600 text-white py-3 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
             >
               {calendarChecking
                 ? 'Checking...'
-                : exchange.state === 'exchanging'
-                  ? 'Connecting...'
-                  : calendarBusy
-                    ? 'Opening Google...'
-                    : calendar?.canUseCalendar
-                      ? 'Continue'
-                      : 'Connect Calendar'}
+                : calendarBusy
+                  ? 'Opening Google...'
+                  : calendar?.canUseCalendar
+                    ? 'Continue'
+                    : 'Connect Calendar'}
             </button>
 
             <button

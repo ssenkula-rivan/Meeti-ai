@@ -9,6 +9,7 @@ import {
   slackApi,
   zoomApi, getAuthToken} from '@/lib/api';
 import { GoogleMark, SlackMark, ZoomMark } from '@/components/brand-icons';
+import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
 
 export default function IntegrationsPage() {
   const router = useRouter();
@@ -32,6 +33,8 @@ export default function IntegrationsPage() {
       return;
     }
     loadAllIntegrations();
+    const notice = readGoogleNotice(window.location.search);
+    if (notice) setActionMessage({ type: notice === 'connected' ? 'success' : 'error', text: GOOGLE_NOTICE_COPY[notice] });
   }, []);
 
   const loadAllIntegrations = async () => {
@@ -77,20 +80,10 @@ export default function IntegrationsPage() {
 
   const handleConnectGoogle = async (scopes: 'basic' | 'full') => {
     try {
-      const res = await oauthApi.getGoogleUrl(scopes);
-      if (res.data.authUrl) {
-        window.location.href = res.data.authUrl;
-        return;
-      }
-      setActionMessage({ type: 'error', text: 'Google returned no authorisation URL. Please try again.' });
-    } catch (err: any) {
-      if (!err?.response) {
-        setActionMessage({ type: 'error', text: 'Could not reach the Meeti server. Check your connection and try again.' });
-      } else if (err.response.status === 500) {
-        setActionMessage({ type: 'error', text: 'Google is not configured on this server yet, so it cannot be connected.' });
-      } else {
-        setActionMessage({ type: 'error', text: err?.response?.data?.error || 'Failed to initiate Google authentication' });
-      }
+      const message = await beginGoogleRedirect(scopes, { flow: 'connect', returnTo: '/dashboard/integrations' });
+      if (message) setActionMessage({ type: 'error', text: message });
+    } catch (err) {
+      setActionMessage({ type: 'error', text: connectFailureMessage(err) });
     }
   };
 

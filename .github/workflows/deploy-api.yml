@@ -84,9 +84,12 @@ jobs:
           TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
           TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
           TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
         run: |
           : > delivery.env
-          for key in SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_PASSWORD MAIL_FROM TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER; do
+          for key in SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_PASSWORD MAIL_FROM TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI; do
             value="${!key:-}"
             if [ -n "$value" ]; then
               printf '%s=%s\n' "$key" "$value" >> delivery.env
@@ -98,7 +101,7 @@ jobs:
             echo ""
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "No SMTP_* or TWILIO_* secrets in the production environment, so verification and reset mail cannot be sent yet."
+            echo "No SMTP_*, TWILIO_* or GOOGLE_* secrets in the production environment, so verification mail and Google sign-in cannot work yet."
           fi
 
       - name: Upload delivery credentials
@@ -141,6 +144,7 @@ jobs:
             mkdir -p apps/api
             touch "$ENV_FILE"
             MAIL_LANDED=no
+            GOOGLE_LANDED=no
             if [ -f /tmp/delivery.env ]; then
               while IFS= read -r line; do
                 key="${line%%=*}"
@@ -151,6 +155,9 @@ jobs:
               done < /tmp/delivery.env
               if grep -q '^SMTP_HOST=' /tmp/delivery.env; then
                 MAIL_LANDED=yes
+              fi
+              if grep -q '^GOOGLE_CLIENT_ID=' /tmp/delivery.env; then
+                GOOGLE_LANDED=yes
               fi
               rm -f /tmp/delivery.env
               echo "delivery credentials merged into $ENV_FILE"
@@ -191,6 +198,25 @@ jobs:
                 exit 1
               fi
               echo "smtp login verified against the live provider"
+            fi
+            if [ "$GOOGLE_LANDED" = "yes" ] && ! printf '%s' "$HEALTH_JSON" | grep -q '"google":true'; then
+              echo "::error::GOOGLE_CLIENT_ID was written to $ENV_FILE but /health still reports google:false, so the container did not pick up the new env_file"
+              exit 1
+            fi
+            if [ "$GOOGLE_LANDED" = "yes" ]; then
+              GOOGLE_URL_CODE="$(curl -s -o /tmp/google-url-probe -w '%{http_code}' 'http://localhost:3000/oauth/google/url?scopes=calendar')"
+              GOOGLE_URL_BODY="$(head -c 200 /tmp/google-url-probe)"
+              rm -f /tmp/google-url-probe
+              echo "google_authorize_url=$GOOGLE_URL_CODE"
+              if [ "$GOOGLE_URL_CODE" != "200" ]; then
+                echo "::error::GET /oauth/google/url answered $GOOGLE_URL_CODE although Google credentials were deployed"
+                exit 1
+              fi
+              if ! printf '%s' "$GOOGLE_URL_BODY" | grep -q 'accounts.google.com'; then
+                echo "::error::GET /oauth/google/url answered 200 without a Google authorize URL"
+                exit 1
+              fi
+              echo "google authorize url is live with the calendar scope"
             fi
             RUNNING_COMMIT="$(printf '%s' "$HEALTH_JSON" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')"
             RUNNING_COMMIT="${RUNNING_COMMIT:-unknown}"
