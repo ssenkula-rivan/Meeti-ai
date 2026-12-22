@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { authApi, oauthApi, setAuthToken } from '@/lib/api';
+import { authApi, setAuthToken } from '@/lib/api';
+import { beginGoogleRedirect, loginFailureMessage } from '@/lib/google-connect';
 import { Icon } from '@/components/dashboard';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
@@ -70,17 +71,10 @@ export default function LoginPage() {
   const startGoogle = async () => {
     setError('');
     try {
-      const res = await oauthApi.getGoogleUrl('basic');
-      window.location.href = res.data.authUrl;
-    } catch (err: any) {
-      const serverMsg: string | undefined = err?.response?.data?.error;
-      if (!err?.response) {
-        setError('Could not reach the Meeti server. Check your connection and try again.');
-      } else if (err.response.status === 500) {
-        setError('Google sign-in is not configured on this server yet.');
-      } else {
-        setError(serverMsg || 'Google sign-in failed. Please try again.');
-      }
+      const message = await beginGoogleRedirect('basic', { flow: 'login', returnTo: '/dashboard' });
+      if (message) setError(message);
+    } catch (err) {
+      setError(loginFailureMessage(err));
     }
   };
 

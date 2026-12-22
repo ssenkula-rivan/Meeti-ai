@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, oauthApi, type Profile, getAuthToken, clearAuthToken} from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
-import { useGoogleCodeExchange } from '@/lib/google-connect';
+import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
 import { OUTPUT_LANGUAGES, withSelected } from '@/lib/languages';
 import { resetDocumentLanguage, setDocumentLanguage } from '@/lib/document-language';
 
@@ -87,12 +87,11 @@ export default function SettingsPage() {
 
   const handleConnectGoogle = async (scopes: 'basic' | 'full') => {
     try {
-      const response = await oauthApi.getGoogleUrl(scopes);
-      if (response.data.authUrl) {
-        window.location.href = response.data.authUrl;
-      }
+      const message = await beginGoogleRedirect(scopes, { flow: 'connect', returnTo: '/dashboard/settings' });
+      if (message) setMessage({ tone: 'error', text: message });
     } catch (error) {
       console.error('Failed to get Google OAuth URL:', error);
+      setMessage({ tone: 'error', text: connectFailureMessage(error) });
     }
   };
 
@@ -106,14 +105,13 @@ export default function SettingsPage() {
     }
   };
 
-  const googleExchange = useGoogleCodeExchange(() => {
-    loadGoogleStatus();
-    setMessage({ tone: 'info', text: 'Google account connected.' });
-  });
-
   useEffect(() => {
-    if (googleExchange.error) setMessage({ tone: 'error', text: googleExchange.error });
-  }, [googleExchange.error]);
+    if (typeof window === 'undefined') return;
+    const notice = readGoogleNotice(window.location.search);
+    if (!notice) return;
+    loadGoogleStatus();
+    setMessage({ tone: notice === 'connected' ? 'info' : 'error', text: GOOGLE_NOTICE_COPY[notice] });
+  }, []);
 
   const interfaceOptions = withSelected(OUTPUT_LANGUAGES, formData.preferredLanguage);
   const notesOptions = withSelected(OUTPUT_LANGUAGES, formData.outputLanguage);

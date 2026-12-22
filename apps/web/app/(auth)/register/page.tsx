@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, setAuthToken} from '@/lib/api';
+import { beginGoogleRedirect, loginFailureMessage } from '@/lib/google-connect';
+import { GoogleMark } from '@/components/brand-icons';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
 import { LogoMark } from '@/components/logo';
@@ -50,6 +52,16 @@ export default function RegisterPage() {
     } catch (err: any) {
       setError(err.response?.data?.error || 'We couldn’t create your account. Please try again.');
       setLoading(false);
+    }
+  };
+
+  const startGoogle = async () => {
+    setError('');
+    try {
+      const message = await beginGoogleRedirect('basic', { flow: 'login', returnTo: '/dashboard' });
+      if (message) setError(message);
+    } catch (err) {
+      setError(loginFailureMessage(err));
     }
   };
 
@@ -186,6 +198,21 @@ export default function RegisterPage() {
                 )}
               </button>
             </form>
+
+            <div className="my-6 flex items-center gap-4 text-xs text-slate-400 dark:text-slate-500">
+              <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+              or
+              <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+            </div>
+
+            <button
+              type="button"
+              onClick={startGoogle}
+              className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            >
+              <GoogleMark className="h-[18px] w-[18px]" />
+              Sign up with Google
+            </button>
 
             <p className="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Already have an account?{' '}
