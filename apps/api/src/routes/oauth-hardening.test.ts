@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
   process.env.GOOGLE_CLIENT_ID = 'client.apps.googleusercontent.com';
   process.env.GOOGLE_CLIENT_SECRET = 'gross-secret';
   process.env.GOOGLE_REDIRECT_URI = 'https://meeti.org.uk/auth/google/callback';
+  process.env.GOOGLE_RATE_LIMIT_MAX = '1000';
 
   const state = {
     users: [] as any[],

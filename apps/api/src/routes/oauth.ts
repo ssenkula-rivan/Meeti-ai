@@ -36,10 +36,10 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 const PURGE_INTERVAL_MS = 15 * 60 * 1000;
 let lastPurgeAt = 0;
 
-const exchangeLimit = rateLimit({
-  name: 'google-exchange',
-  windowMs: config.security.rateLimit.authWindowMs,
-  max: Math.max(config.security.rateLimit.authMax, 30),
+const googleLimit = rateLimit({
+  name: 'google',
+  windowMs: config.security.rateLimit.googleWindowMs,
+  max: config.security.rateLimit.googleMax,
   message: 'Too many Google authorisation attempts. Please try again later.',
   failOpen: false,
 });
@@ -135,7 +135,7 @@ async function redeemCode(issued: OAuthState, code: string): Promise<any> {
   }
 }
 
-router.get('/google/url', exchangeLimit, async (req, res, next) => {
+router.get('/google/url', googleLimit, async (req, res, next) => {
   try {
     if (!process.env.GOOGLE_CLIENT_ID) {
       throw new AppError(500, 'Google OAuth not configured');
@@ -178,7 +178,7 @@ router.get('/google/url', exchangeLimit, async (req, res, next) => {
   }
 });
 
-router.post('/google/callback', exchangeLimit, async (req, res, next) => {
+router.post('/google/callback', googleLimit, async (req, res, next) => {
   try {
     const { code, state } = req.body || {};
 
@@ -289,7 +289,7 @@ router.post('/google/callback', exchangeLimit, async (req, res, next) => {
   }
 });
 
-router.post('/google/connect', authenticate, exchangeLimit, async (req: AuthRequest, res, next) => {
+router.post('/google/connect', authenticate, googleLimit, async (req: AuthRequest, res, next) => {
   try {
     const { code, state } = req.body || {};
 
