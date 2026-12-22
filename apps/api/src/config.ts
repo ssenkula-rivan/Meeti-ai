@@ -112,6 +112,8 @@ export const config = {
       max: parseInt(process.env.RATE_LIMIT_MAX || '300', 10),
       authWindowMs: parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_MS || '900000', 10),
       authMax: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '20', 10),
+      googleWindowMs: parseInt(process.env.GOOGLE_RATE_LIMIT_WINDOW_MS || '60000', 10),
+      googleMax: parseInt(process.env.GOOGLE_RATE_LIMIT_MAX || '20', 10),
       uploadWindowMs: parseInt(process.env.UPLOAD_RATE_LIMIT_WINDOW_MS || '3600000', 10),
       uploadMax: parseInt(process.env.UPLOAD_RATE_LIMIT_MAX || '30', 10),
       meetingWindowMs: parseInt(process.env.MEETING_RATE_LIMIT_WINDOW_MS || '3600000', 10),
