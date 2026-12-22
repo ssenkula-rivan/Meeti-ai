@@ -15,6 +15,8 @@ import {
   AuditLogWithActor,
   VerificationToken,
   VerificationPurpose,
+  OAuthState,
+  OAuthFlowPurpose,
 } from './types';
 import { Organization, OrganizationMember } from './repositories/organizations';
 
@@ -184,6 +186,19 @@ export interface IVerificationTokenRepository {
   markConsumed(id: string): Promise<void>;
   registerAttempt(id: string): Promise<void>;
   revoke(userId: string, purpose: VerificationPurpose): Promise<void>;
+}
+
+export interface IOAuthStateRepository {
+  issue(state: {
+    stateHash: string;
+    purpose: OAuthFlowPurpose;
+    userId?: string | null;
+    scopes?: string | null;
+    codeVerifier?: string | null;
+    expiresAt: Date;
+  }): Promise<OAuthState>;
+  consume(stateHash: string, purpose: OAuthFlowPurpose, userId?: string | null): Promise<OAuthState | null>;
+  purgeExpired(): Promise<number>;
 }
 
 export interface IUserProfileRepository {

@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAuthToken, oauthApi, setAuthToken, type GoogleScopes } from './api';
+import { oauthApi, setAuthToken, type GoogleScopes } from './api';
 
 export type GoogleFlow = 'login' | 'connect';
 export type GoogleNotice = 'connected' | 'failed' | 'denied' | 'mismatch' | '';
 export type GoogleOutcome =
-  | { kind: 'exchange'; code: string; flow: GoogleFlow; returnTo: string }
+  | { kind: 'exchange'; code: string; state: string; flow: GoogleFlow; returnTo: string }
   | { kind: 'denied' }
   | { kind: 'mismatch' }
   | { kind: 'idle' };
@@ -68,20 +68,20 @@ export function stripAuthCode(search: string): string {
 
 export function resolveGoogleOutcome(
   search: string,
-  intent: GoogleIntent | null,
-  hasSession: boolean
+  intent: GoogleIntent | null
 ): GoogleOutcome {
   const params = new URLSearchParams(search);
   if (params.get('error')) return { kind: 'denied' };
   const code = params.get('code') || '';
   if (!code) return { kind: 'idle' };
-  if (intent && intent.state && params.get('state') !== intent.state) return { kind: 'mismatch' };
-  if (intent) return { kind: 'exchange', code, flow: intent.flow, returnTo: intent.returnTo };
+  if (!intent || !intent.state) return { kind: 'mismatch' };
+  if (params.get('state') !== intent.state) return { kind: 'mismatch' };
   return {
     kind: 'exchange',
     code,
-    flow: hasSession ? 'connect' : 'login',
-    returnTo: hasSession ? '/dashboard/settings' : '/dashboard',
+    state: intent.state,
+    flow: intent.flow,
+    returnTo: intent.returnTo,
   };
 }
 
@@ -145,7 +145,7 @@ export function useGoogleCallback(redirect: (target: string) => void) {
   const readParams = useCallback(() => {
     const search = window.location.search;
     window.history.replaceState(null, '', `${window.location.pathname}${stripAuthCode(search)}`);
-    return resolveGoogleOutcome(search, takeGoogleIntent(), Boolean(getAuthToken()));
+    return resolveGoogleOutcome(search, takeGoogleIntent());
   }, []);
 
   useEffect(() => {
@@ -173,12 +173,12 @@ export function useGoogleCallback(redirect: (target: string) => void) {
     const finish = async () => {
       try {
         if (outcome.flow === 'login') {
-          const response = await oauthApi.handleGoogleCallback(outcome.code);
+          const response = await oauthApi.handleGoogleCallback(outcome.code, outcome.state);
           setAuthToken(response.data.token, true);
           if (active) redirect(response.data.isNewUser ? '/onboarding' : '/dashboard');
           return;
         }
-        await oauthApi.connectGoogle(outcome.code);
+        await oauthApi.connectGoogle(outcome.code, outcome.state);
         if (active) redirect(withGoogleNotice(outcome.returnTo, 'connected'));
       } catch (error) {
         if (!active) return;
