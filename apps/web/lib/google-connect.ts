@@ -130,7 +130,7 @@ export async function beginGoogleRedirect(
   scopes: GoogleScopes,
   intent: Omit<GoogleIntent, 'state'>
 ): Promise<string> {
-  const response = await oauthApi.getGoogleUrl(scopes);
+  const response = await oauthApi.getGoogleUrl(scopes, intent.flow);
   const authUrl: string | undefined = response.data?.authUrl;
   if (!authUrl) return 'Google returned no authorisation URL. Please try again.';
   rememberGoogleIntent({ ...intent, state: response.data?.state || '' });

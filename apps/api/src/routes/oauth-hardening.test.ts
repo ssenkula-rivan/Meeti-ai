@@ -102,6 +102,12 @@ const h = vi.hoisted(() => {
 
   class OAuthStateRepository {
     async issue(input: any) {
+      // Mirrors the real schema: oauth_states.user_id REFERENCES users(id).
+      if (input.userId && !state.users.some((u) => u.id === input.userId)) {
+        const error: any = new Error('insert or update on table "oauth_states" violates foreign key constraint');
+        error.code = '23503';
+        throw error;
+      }
       const row = {
         id: `state-${(state.seq += 1)}`,
         user_id: input.userId ?? null,
@@ -238,10 +244,16 @@ function googleIdentity(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function issueUrl(scopes = 'calendar', token?: string) {
-  const res = await call('GET', `/oauth/google/url?scopes=${scopes}`, undefined, token);
+async function issueUrl(scopes = 'calendar', token?: string, flow?: 'login' | 'connect') {
+  const query = new URLSearchParams({ scopes });
+  if (flow) query.set('flow', flow);
+  const res = await call('GET', `/oauth/google/url?${query}`, undefined, token);
   expect(res.status).toBe(200);
   return res.body as { authUrl: string; state: string };
+}
+
+function signedInAs(userId: string) {
+  state.users.push({ id: userId, email: `${userId}@studio.design`, email_verified: true });
 }
 
 beforeAll(async () => {
@@ -309,15 +321,58 @@ describe('GET /oauth/google/url', () => {
     expect(authUrl).not.toContain(row.code_verifier);
   });
 
-  it('marks the state as a connect when the caller is signed in', async () => {
+  it('keeps a sign-in a sign-in even when a session token is attached', async () => {
     const { config } = await import('../config');
     const jwt = (await import('jsonwebtoken')).default;
+    signedInAs('user-9');
     const token = jwt.sign({ userId: 'user-9' }, config.jwt.secret);
 
-    await issueUrl('calendar', token);
+    await issueUrl('basic', token);
+
+    // /oauth/google/callback only consumes 'login' states, so silently promoting a
+    // signed-in visitor's state to 'connect' would break their sign-in with a 400.
+    expect(state.states[0].purpose).toBe('login');
+    expect(state.states[0].user_id).toBeNull();
+  });
+
+  it('binds the state to the caller only when the connect flow is asked for', async () => {
+    const { config } = await import('../config');
+    const jwt = (await import('jsonwebtoken')).default;
+    signedInAs('user-9');
+    const token = jwt.sign({ userId: 'user-9' }, config.jwt.secret);
+
+    await issueUrl('calendar', token, 'connect');
 
     expect(state.states[0].purpose).toBe('connect');
     expect(state.states[0].user_id).toBe('user-9');
+  });
+
+  it('refuses to start a connect without a session', async () => {
+    const res = await call('GET', '/oauth/google/url?scopes=calendar&flow=connect');
+
+    expect(res.status).toBe(401);
+    expect(state.states).toHaveLength(0);
+  });
+
+  it('rejects a session whose account is gone instead of failing with a 500', async () => {
+    // Live production case: oauth_states.user_id has a foreign key, so issuing a connect
+    // state for a deleted account threw and the UI blamed the server for Google being off.
+    const { config } = await import('../config');
+    const jwt = (await import('jsonwebtoken')).default;
+    const orphan = jwt.sign({ userId: 'user-deleted' }, config.jwt.secret);
+
+    const res = await call('GET', '/oauth/google/url?scopes=calendar&flow=connect', undefined, orphan);
+
+    expect(res.status).toBe(401);
+    expect(res.status).not.toBe(500);
+    expect(state.states).toHaveLength(0);
+  });
+
+  it('refuses an unknown flow', async () => {
+    const res = await call('GET', '/oauth/google/url?scopes=calendar&flow=admin');
+
+    expect(res.status).toBe(400);
+    expect(state.states).toHaveLength(0);
   });
 });
 
@@ -416,8 +471,10 @@ describe('POST /oauth/google/connect', () => {
   });
 
   it('rejects a connect state issued for somebody else without burning it', async () => {
+    signedInAs('user-a');
+    signedInAs('user-b');
     const mine = await session('user-a');
-    const { state: issued } = await issueUrl('calendar', mine);
+    const { state: issued } = await issueUrl('calendar', mine, 'connect');
 
     const attacker = await session('user-b');
     const stolen = await call('POST', '/oauth/google/connect', { code: 'x', state: issued }, attacker);
@@ -436,8 +493,9 @@ describe('POST /oauth/google/connect', () => {
   });
 
   it('links the callers own Google identity for their own calendar', async () => {
+    signedInAs('user-a');
     const token = await session('user-a');
-    const { state: issued } = await issueUrl('calendar', token);
+    const { state: issued } = await issueUrl('calendar', token, 'connect');
 
     const res = await call('POST', '/oauth/google/connect', { code: 'x', state: issued }, token);
 
