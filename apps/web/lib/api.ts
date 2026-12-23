@@ -256,8 +256,8 @@ export const authApi = {
 export type GoogleScopes = 'basic' | 'calendar' | 'drive' | 'gmail' | 'full';
 
 export const oauthApi = {
-  getGoogleUrl: (scopes: GoogleScopes = 'basic') =>
-    api.get<{ authUrl: string; state: string }>('/oauth/google/url', { params: { scopes } }),
+  getGoogleUrl: (scopes: GoogleScopes = 'basic', flow: 'login' | 'connect' = 'login') =>
+    api.get<{ authUrl: string; state: string }>('/oauth/google/url', { params: { scopes, flow } }),
 
   handleGoogleCallback: (code: string, state: string) =>
     api.post<{ user: User; token: string; isNewUser: boolean }>('/oauth/google/callback', { code, state }),

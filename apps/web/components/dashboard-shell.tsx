@@ -33,7 +33,9 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       .getProfile()
       .then((res) => setProfile(res.data))
       .catch((error: any) => {
-        if (error?.response?.status === 401) {
+        // 404 means the token still verifies but the account is gone, which would leave
+        // the shell loaded around a session that can never fetch anything.
+        if (error?.response?.status === 401 || error?.response?.status === 404) {
           clearAuthToken();
           router.push('/login');
         }

@@ -141,9 +141,29 @@ router.get('/google/url', googleLimit, async (req, res, next) => {
       throw new AppError(500, 'Google OAuth not configured');
     }
 
-    const requester = resolveRequester(req);
-    const purpose: OAuthFlowPurpose = requester ? 'connect' : 'login';
+    // The caller declares which flow it is starting. Token presence must not silently
+    // turn a sign-in into a connect: /google/callback only consumes 'login' states.
+    const requestedFlow = String(req.query.flow || 'login');
+    if (requestedFlow !== 'login' && requestedFlow !== 'connect') {
+      throw new AppError(400, 'Unknown Google flow');
+    }
+    const purpose: OAuthFlowPurpose = requestedFlow as OAuthFlowPurpose;
     const requestedScopes = (req.query.scopes as string) || 'basic';
+
+    // oauth_states.user_id carries a foreign key, so a session whose account has since
+    // been deleted would fail the insert with a 500 and block the user with a message
+    // that blames the server. Reject it as an expired session instead.
+    let requester: string | null = null;
+    if (purpose === 'connect') {
+      requester = resolveRequester(req);
+      if (!requester) {
+        throw new AppError(401, 'Sign in to Meeti before connecting Google.');
+      }
+      if (!(await userRepo.findById(requester))) {
+        throw new AppError(401, 'Your Meeti session is no longer valid. Sign in again.');
+      }
+    }
+
     const scopes = googleScopes(requestedScopes);
     const state = randomBytes(24).toString('base64url');
     const codeVerifier = randomBytes(32).toString('base64url');
