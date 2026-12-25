@@ -57,6 +57,8 @@ export const config = {
     provider: process.env.STORAGE_PROVIDER || 's3',
     bucket: process.env.STORAGE_BUCKET || 'meeti-recordings',
     region: process.env.STORAGE_REGION || 'us-east-1',
+    endpoint: process.env.STORAGE_ENDPOINT || '',
+    forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === 'true',
   },
   
   ai: {

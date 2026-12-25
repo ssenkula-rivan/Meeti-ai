@@ -1,5 +1,6 @@
 import { config } from '../config';
 import { smsService } from '../services/sms';
+import { storageDegradation } from '../services/storage';
 
 const JWT_FALLBACK_SECRET = 'change-this-secret';
 
@@ -37,7 +38,7 @@ export function capabilities(): Capabilities {
   return {
     ai: aiConfigured,
     ai_mock: !aiConfigured,
-    storage_local: config.storage.provider === 'local',
+    storage_local: config.storage.provider === 'local' || Boolean(storageDegradation()),
     slack: Boolean(process.env.SLACK_CLIENT_ID && process.env.SLACK_CLIENT_SECRET),
     google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     zoom: Boolean(process.env.ZOOM_CLIENT_ID && process.env.ZOOM_CLIENT_SECRET),
