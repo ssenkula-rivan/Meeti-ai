@@ -173,7 +173,7 @@ router.post('/google/calendar/create', async (req: AuthRequest, res, next) => {
       throw new AppError(400, 'Google Calendar permission not granted. Please reconnect your Google account with Calendar access.');
     }
 
-    const htmlLink = await googleService.createCalendarEvent(
+    const event = await googleService.createCalendarEvent(
       req.userId!,
       meetingId,
       title || meeting.title,
@@ -183,7 +183,7 @@ router.post('/google/calendar/create', async (req: AuthRequest, res, next) => {
       attendees
     );
 
-    res.json({ success: true, htmlLink });
+    res.json({ success: true, ...event });
   } catch (error) {
     next(error);
   }
@@ -193,8 +193,8 @@ router.post('/google/calendar/attach', async (req: AuthRequest, res, next) => {
   try {
     const { meetingId, calendarEventId } = req.body;
 
-    if (!meetingId || !calendarEventId) {
-      throw new AppError(400, 'Meeting ID and calendar event ID are required');
+    if (!meetingId) {
+      throw new AppError(400, 'Meeting ID is required');
     }
 
     const meeting = await meetingRepo.findById(meetingId);
@@ -234,10 +234,21 @@ router.post('/google/calendar/attach', async (req: AuthRequest, res, next) => {
       });
     }
 
+    const resolvedEventId = calendarEventId || (await db.queryOne(
+      `SELECT external_id FROM calendar_events
+        WHERE meeting_id = $1 AND user_id = $2 AND provider = 'google' AND external_id IS NOT NULL
+        ORDER BY synced_at DESC LIMIT 1`,
+      [meetingId, req.userId!]
+    ))?.external_id;
+
+    if (!resolvedEventId) {
+      throw new AppError(404, 'No Google Calendar event is linked to this meeting yet. Add the meeting to your calendar first.');
+    }
+
     await googleService.attachNotesToCalendarEvent(
       req.userId!,
       meetingId,
-      calendarEventId,
+      resolvedEventId,
       notes
     );
 

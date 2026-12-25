@@ -3,6 +3,8 @@ import { google } from 'googleapis';
 import { Database } from '@meeti/database';
 import { config } from '../config';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
+import { logBookkeepingError, logGoogleError, mapGoogleError } from '../lib/google-error';
+import { AppError } from '../middleware/error-handler';
 
 
 export interface GoogleOAuthStatus {
@@ -45,7 +47,7 @@ export interface GoogleCalendarWriter {
     startTime: Date,
     endTime: Date,
     attendees?: string[]
-  ): Promise<string | null>;
+  ): Promise<{ htmlLink: string | null; eventId: string | null }>;
   attachNotesToCalendarEvent(
     userId: string,
     meetingId: string,
@@ -59,6 +61,17 @@ export interface IGoogleIntegrationService
     GoogleDriveWriter,
     GoogleMailSender,
     GoogleCalendarWriter {}
+
+
+function disconnectedStatus() {
+  return {
+    connected: false,
+    scopes: [] as string[],
+    canUseDrive: false,
+    canUseGmail: false,
+    canUseCalendar: false,
+  };
+}
 
 
 export class GoogleIntegrationService implements IGoogleIntegrationService {
@@ -104,8 +117,10 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
           ]
         );
       } catch (error) {
-        console.error('Failed to refresh Google token:', error);
-        return null;
+        throw mapGoogleError(
+          'Your Google session has expired. Reconnect your Google account.',
+          error,
+        );
       }
     }
 
@@ -115,10 +130,13 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
   async saveToDrive(userId: string, meetingId: string, title: string, content: string, format: 'doc' | 'pdf' = 'doc'): Promise<string | null> {
     const client = await this.getOAuthClient(userId);
     if (!client) {
-      throw new Error('Google account not connected');
+      throw new AppError(409, 'Connect your Google account before exporting to Google Drive.');
     }
 
     const drive = google.drive({ version: 'v3', auth: client as any });
+
+    let fileId: string | null = null;
+    let webViewLink: string | null = null;
 
     try {
       const fileMetadata = {
@@ -141,17 +159,25 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
         fields: 'id,webViewLink',
       });
 
-      await this.db.query(
-        `INSERT INTO exports (meeting_id, user_id, format, storage_path, status)
-         VALUES ($1, $2, $3, $4, 'completed')`,
-        [meetingId, userId, format, file.data.id]
-      );
-
-      return file.data.webViewLink || null;
+      fileId = file.data.id ?? null;
+      webViewLink = file.data.webViewLink || null;
     } catch (error) {
-      console.error('Drive save error:', error);
-      throw new Error('Failed to save to Google Drive');
+      throw mapGoogleError('Failed to save to Google Drive', error);
     }
+
+    if (fileId) {
+      try {
+        await this.db.query(
+          `INSERT INTO exports (meeting_id, user_id, format, storage_path, status)
+           VALUES ($1, $2, $3, $4, 'completed')`,
+          [meetingId, userId, format, fileId]
+        );
+      } catch (error) {
+        logBookkeepingError('drive export record', error);
+      }
+    }
+
+    return webViewLink;
   }
 
   async sendEmail(
@@ -163,7 +189,7 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
   ): Promise<boolean> {
     const client = await this.getOAuthClient(userId);
     if (!client) {
-      throw new Error('Google account not connected');
+      throw new AppError(409, 'Connect your Google account before sending email.');
     }
 
     const gmail = google.gmail({ version: 'v1', auth: client as any });
@@ -189,20 +215,23 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
           raw: encodedEmail,
         },
       });
+    } catch (error) {
+      throw mapGoogleError('Failed to send email via Gmail', error);
+    }
 
-      if (meetingId) {
+    if (meetingId) {
+      try {
         await this.db.query(
           `INSERT INTO exports (meeting_id, user_id, format, storage_path, status)
            VALUES ($1, $2, 'email', $3, 'completed')`,
           [meetingId, userId, to.join(', ')]
         );
+      } catch (error) {
+        logBookkeepingError('gmail export record', error);
       }
-
-      return true;
-    } catch (error) {
-      console.error('Gmail send error:', error);
-      throw new Error('Failed to send email via Gmail');
     }
+
+    return true;
   }
 
   async createCalendarEvent(
@@ -213,13 +242,16 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     startTime: Date,
     endTime: Date,
     attendees?: string[]
-  ): Promise<string | null> {
+  ): Promise<{ htmlLink: string | null; eventId: string | null }> {
     const client = await this.getOAuthClient(userId);
     if (!client) {
-      throw new Error('Google account not connected');
+      throw new AppError(409, 'Connect your Google account before adding a calendar event.');
     }
 
     const calendar = google.calendar({ version: 'v3', auth: client as any });
+
+    let eventId: string | null = null;
+    let htmlLink: string | null = null;
 
     try {
       const event = {
@@ -239,17 +271,25 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
         requestBody: event,
       });
 
-      await this.db.query(
-        `INSERT INTO calendar_events (user_id, meeting_id, provider, external_id, title, start_time, end_time, synced_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
-        [userId, meetingId, 'google', response.data.id, title, startTime, endTime]
-      );
-
-      return response.data.htmlLink || null;
+      eventId = response.data.id ?? null;
+      htmlLink = response.data.htmlLink || null;
     } catch (error) {
-      console.error('Calendar event error:', error);
-      throw new Error('Failed to create calendar event');
+      throw mapGoogleError('Failed to create calendar event', error);
     }
+
+    if (eventId) {
+      try {
+        await this.db.query(
+          `INSERT INTO calendar_events (user_id, meeting_id, provider, external_id, title, start_time, end_time, synced_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
+          [userId, meetingId, 'google', eventId, title, startTime, endTime]
+        );
+      } catch (error) {
+        logBookkeepingError('calendar event record', error);
+      }
+    }
+
+    return { htmlLink, eventId };
   }
 
   async attachNotesToCalendarEvent(
@@ -260,7 +300,7 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
   ): Promise<boolean> {
     const client = await this.getOAuthClient(userId);
     if (!client) {
-      throw new Error('Google account not connected');
+      throw new AppError(409, 'Connect your Google account before updating a calendar event.');
     }
 
     const calendar = google.calendar({ version: 'v3', auth: client as any });
@@ -284,13 +324,18 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
 
       return true;
     } catch (error) {
-      console.error('Calendar attachment error:', error);
-      throw new Error('Failed to attach notes to calendar event');
+      throw mapGoogleError('Failed to attach notes to calendar event', error);
     }
   }
 
   async hasRequiredScopes(userId: string, requiredScopes: string[]): Promise<boolean> {
-    const client = await this.getOAuthClient(userId);
+    let client: OAuth2Client | null;
+    try {
+      client = await this.getOAuthClient(userId);
+    } catch (error) {
+      logGoogleError('scope check', error);
+      return false;
+    }
     if (!client) {
       return false;
     }
@@ -301,7 +346,7 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
       
       return requiredScopes.every(scope => grantedScopes.includes(scope));
     } catch (error) {
-      console.error('Scope check error:', error);
+      logGoogleError('scope check', error);
       return false;
     }
   }
@@ -313,15 +358,15 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
     canUseGmail: boolean;
     canUseCalendar: boolean;
   }> {
-    const client = await this.getOAuthClient(userId);
+    let client: OAuth2Client | null;
+    try {
+      client = await this.getOAuthClient(userId);
+    } catch (error) {
+      logGoogleError('integration status', error);
+      return disconnectedStatus();
+    }
     if (!client) {
-      return {
-        connected: false,
-        scopes: [],
-        canUseDrive: false,
-        canUseGmail: false,
-        canUseCalendar: false,
-      };
+      return disconnectedStatus();
     }
 
     try {
@@ -336,14 +381,8 @@ export class GoogleIntegrationService implements IGoogleIntegrationService {
         canUseCalendar: scopes.includes('https://www.googleapis.com/auth/calendar.events'),
       };
     } catch (error) {
-      console.error('Integration status error:', error);
-      return {
-        connected: false,
-        scopes: [],
-        canUseDrive: false,
-        canUseGmail: false,
-        canUseCalendar: false,
-      };
+      logGoogleError('integration status', error);
+      return disconnectedStatus();
     }
   }
 }
