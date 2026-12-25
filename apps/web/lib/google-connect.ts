@@ -11,6 +11,8 @@ export type GoogleNotice =
   | 'rejected'
   | 'unavailable'
   | 'mismatch'
+  | 'expired'
+  | 'email_unverified'
   | 'failed'
   | '';
 export type GoogleFailure = Exclude<GoogleNotice, ''>;
@@ -41,6 +43,8 @@ const NOTICES: GoogleNotice[] = [
   'rejected',
   'unavailable',
   'mismatch',
+  'expired',
+  'email_unverified',
   'failed',
 ];
 const SCOPE_NAMES: GoogleScopes[] = ['basic', 'calendar', 'drive', 'gmail', 'full'];
@@ -55,6 +59,9 @@ export const GOOGLE_NOTICE_COPY: Record<GoogleFailure, string> = {
     'Google rejected this app as an unauthorised client, so no account can sign in with it yet. Continue with email while that is fixed.',
   unavailable: 'Google had an error answering this request. Wait a moment and try again, or use email.',
   mismatch: 'The Google response did not match this browser, so it was rejected. Try again.',
+  expired: 'That Google sign-in link had expired or was already used by the time it reached us. Try Google again for a fresh one.',
+  email_unverified:
+    'Google says this email address is not verified on its side, so Meeti cannot sign you in with it. Use another Google account, or continue with email.',
   failed: 'Google did not finish. Try again, or pick up where you left off with email.',
 };
 
@@ -197,6 +204,14 @@ export function loginFailureMessage(error: unknown): string {
   return err.response.data?.error || 'Google did not finish signing you in. Try again.';
 }
 
+export function exchangeFailureNotice(error: unknown): GoogleFailure {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  if (status === 403) return 'email_unverified';
+  if (status === 429) return 'unavailable';
+  if (status === 400) return 'expired';
+  return 'failed';
+}
+
 export function rememberGoogleIntent(intent: GoogleIntent): void {
   if (typeof window === 'undefined') return;
   window.sessionStorage.setItem(INTENT_KEY, serializeGoogleIntent(intent));
@@ -268,8 +283,7 @@ export function useGoogleCallback(redirect: (target: string) => void) {
     }
 
     const finish = async () => {
-      const rewind: GoogleRetry = {
-        notice: 'failed',
+      const context: Omit<GoogleRetry, 'notice'> = {
         flow: outcome.flow,
         returnTo: outcome.returnTo,
         scopes: outcome.scopes,
@@ -286,7 +300,7 @@ export function useGoogleCallback(redirect: (target: string) => void) {
       } catch (error) {
         if (!active) return;
         refuse(
-          rewind,
+          { ...context, notice: exchangeFailureNotice(error) },
           outcome.flow === 'login' ? loginFailureMessage(error) : connectFailureMessage(error)
         );
       }

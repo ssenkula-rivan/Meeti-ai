@@ -20,6 +20,7 @@ const h = vi.hoisted(() => {
     logs: [] as string[],
     userinfo: null as any,
     userinfoFails: false,
+    emailVerifiedWrites: [] as string[],
     seq: 0,
   };
 
@@ -91,6 +92,11 @@ const h = vi.hoisted(() => {
       };
       state.users.push(user);
       return user;
+    }
+    async setEmailVerified(id: string, verified: boolean) {
+      state.emailVerifiedWrites.push(`${id}:${verified}`);
+      const user = state.users.find((u) => u.id === id);
+      if (user) user.email_verified = verified;
     }
     async createProfile() {
       return null;
@@ -284,6 +290,7 @@ beforeEach(() => {
   state.logs = [];
   state.userinfo = googleIdentity();
   state.userinfoFails = false;
+  state.emailVerifiedWrites = [];
   state.seq = 0;
   vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
     state.logs.push(args.map(String).join(' '));
@@ -416,6 +423,7 @@ describe('POST /oauth/google/callback', () => {
 
   it('never trusts an email Google says is unverified', async () => {
     state.userinfo = googleIdentity({ verified_email: false });
+    state.users.push({ id: 'user-victim', email: 'rivan@studio.design', email_verified: false });
     const { state: issued } = await issueUrl();
 
     const res = await call('POST', '/oauth/google/callback', { code: 'good-code', state: issued });
@@ -423,17 +431,25 @@ describe('POST /oauth/google/callback', () => {
     expect(res.status).toBe(403);
     expect(state.oauthAccounts).toHaveLength(0);
     expect(res.body.token).toBeUndefined();
+    expect(state.emailVerifiedWrites).toHaveLength(0);
   });
 
-  it('will not link onto an account whose own email was never verified', async () => {
+  it('signs the owner in instead of locking them out when Google vouches for the address', async () => {
+    // Live production case: an account created with a password never confirmed its email
+    // code, so Google sign-in answered 409 and the customer was thrown back to sign in.
+    // Google proving the mailbox is the proof the code was meant to supply.
     state.users.push({ id: 'user-victim', email: 'rivan@studio.design', email_verified: false });
     const { state: issued } = await issueUrl();
 
     const res = await call('POST', '/oauth/google/callback', { code: 'good-code', state: issued });
 
-    expect(res.status).toBe(409);
-    expect(res.body.token).toBeUndefined();
-    expect(state.oauthAccounts).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect(res.body.user.id).toBe('user-victim');
+    expect(res.body.user.emailVerified).toBe(true);
+    expect(res.body.isNewUser).toBe(false);
+    expect(state.emailVerifiedWrites).toEqual(['user-victim:true']);
+    expect(state.oauthAccounts[0].user_id).toBe('user-victim');
+    expect(state.users[0].email_verified).toBe(true);
   });
 
   it('links by verified email and stores tokens encrypted', async () => {

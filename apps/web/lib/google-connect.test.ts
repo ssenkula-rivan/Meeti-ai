@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyGoogleError,
   connectFailureMessage,
+  exchangeFailureNotice,
   GOOGLE_NOTICE_COPY,
   googleFallback,
   isSafeReturnPath,
@@ -153,6 +154,32 @@ describe('googleFallback', () => {
     expect(
       googleFallback({ ...refusal, flow: 'connect', returnTo: '/dashboard/integrations' }, true)
     ).toEqual({ href: '/dashboard/integrations?google=blocked', label: 'Go back' });
+  });
+});
+
+describe('exchangeFailureNotice', () => {
+  it('names a spent authorisation link instead of blaming Google', () => {
+    expect(exchangeFailureNotice({ response: { status: 400 } })).toBe('expired');
+  });
+
+  it('separates a Google side verdict from a Meeti server fault', () => {
+    expect(exchangeFailureNotice({ response: { status: 403 } })).toBe('email_unverified');
+    expect(exchangeFailureNotice({ response: { status: 500 } })).toBe('failed');
+  });
+
+  it('calls a rate limit something that clears on its own', () => {
+    expect(exchangeFailureNotice({ response: { status: 429 } })).toBe('unavailable');
+  });
+
+  it('does not invent a status when the server never answered', () => {
+    expect(exchangeFailureNotice(new Error('Network Error'))).toBe('failed');
+  });
+
+  it('carries the new reasons onto the sign in page with their own wording', () => {
+    expect(readGoogleNotice('?google=expired')).toBe('expired');
+    expect(readGoogleNotice('?google=email_unverified')).toBe('email_unverified');
+    expect(GOOGLE_NOTICE_COPY.expired).toContain('Try Google again');
+    expect(GOOGLE_NOTICE_COPY.email_unverified).toContain('not verified');
   });
 });
 
