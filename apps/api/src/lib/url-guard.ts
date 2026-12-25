@@ -1,5 +1,31 @@
 import * as net from 'net';
+import * as dns from 'dns';
+import * as http from 'http';
+import * as https from 'https';
 import { URL } from 'url';
+
+export const INTERNAL_TARGET_MESSAGE =
+  'Webhook hosts must not resolve to an internal address.';
+
+type LookupAddresses = Array<{ address: string; family: number }>;
+type LookupCallback = (
+  error: NodeJS.ErrnoException | null,
+  address?: string | LookupAddresses,
+  family?: number,
+) => void;
+type BaseLookup = (hostname: string, options: unknown, callback: LookupCallback) => void;
+
+export function isPrivateAddress(address: string): boolean {
+  const host = address.replace(/^\[|\]$/g, '');
+  const version = net.isIP(host);
+  if (version === 4) return isPrivateIPv4(host);
+  if (version === 6) return isPrivateIPv6(host);
+  return true;
+}
+
+function privateTarget(entries: string[]): string | null {
+  return entries.find(isPrivateAddress) ?? null;
+}
 
 function ipv4ToInt(ip: string): number {
   const parts = ip.split('.').map(Number);
@@ -89,4 +115,61 @@ export function validateOutboundUrl(raw: string): string | null {
   }
 
   return null;
+}
+
+export function createGuardedLookup(base: BaseLookup = dns.lookup as unknown as BaseLookup) {
+  return function guardedLookup(hostname: string, options: unknown, callback?: LookupCallback) {
+    const done = typeof options === 'function' ? (options as LookupCallback) : callback;
+    const settings = typeof options === 'function' ? {} : options;
+    if (typeof done !== 'function') {
+      throw new TypeError('A lookup callback is required.');
+    }
+    return base(hostname, settings, (error, address, family) => {
+      if (error) return done(error);
+      const entries = Array.isArray(address) ? address : [String(address)];
+      const blocked = privateTarget(entries.map((entry) =>
+        typeof entry === 'string' ? entry : entry.address));
+      if (blocked) {
+        return done(
+          Object.assign(new Error(INTERNAL_TARGET_MESSAGE), { code: 'EADDRNOTAVAIL' }),
+        );
+      }
+      if (Array.isArray(address)) return done(null, address);
+      return done(null, address, family);
+    });
+  };
+}
+
+export function buildOutboundAgents(lookup: unknown = createGuardedLookup()) {
+  return {
+    httpAgent: new http.Agent({ lookup } as http.AgentOptions),
+    httpsAgent: new https.Agent({ lookup } as https.AgentOptions),
+  };
+}
+
+export const OUTBOUND_REQUEST_OPTIONS = {
+  maxRedirects: 0,
+  ...buildOutboundAgents(),
+};
+
+export async function validateOutboundTarget(raw: string): Promise<string | null> {
+  const literal = validateOutboundUrl(raw);
+  if (literal) return literal;
+
+  const hostname = new URL(raw).hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(hostname)) return null;
+
+  let entries: LookupAddresses;
+  try {
+    entries = await dns.promises.lookup(hostname, { all: true, verbatim: true });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ERR_INVALID_ARG_VALUE') {
+      return 'The webhook host does not resolve.';
+    }
+    throw error;
+  }
+
+  const blocked = privateTarget(entries.map((entry) => entry.address));
+  return blocked ? INTERNAL_TARGET_MESSAGE : null;
 }

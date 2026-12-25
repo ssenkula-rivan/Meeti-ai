@@ -314,7 +314,7 @@ export const integrationsApi = {
     endTime: string,
     attendees?: string[]
   ) =>
-    api.post<{ success: boolean; htmlLink?: string }>('/integrations/google/calendar/create', {
+    api.post<{ success: boolean; htmlLink?: string | null; eventId?: string | null }>('/integrations/google/calendar/create', {
       meetingId,
       title,
       description,
@@ -323,7 +323,7 @@ export const integrationsApi = {
       attendees,
     }),
 
-  attachToCalendar: (meetingId: string, calendarEventId: string) =>
+  attachToCalendar: (meetingId: string, calendarEventId?: string) =>
     api.post<{ success: boolean }>('/integrations/google/calendar/attach', {
       meetingId,
       calendarEventId,

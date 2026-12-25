@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import axios from 'axios';
 import { Database } from '@meeti/database';
 import { config } from '../config';
-import { validateOutboundUrl } from '../lib/url-guard';
+import { OUTBOUND_REQUEST_OPTIONS, validateOutboundTarget } from '../lib/url-guard';
 
 const db = new Database(config.database);
 
@@ -100,7 +100,7 @@ export class WebhookService implements IWebhookService {
 
     let deliveryId: string | undefined;
     try {
-      const urlError = validateOutboundUrl(webhook.url);
+      const urlError = await validateOutboundTarget(webhook.url);
       if (urlError) {
         console.warn(`[webhook] blocked delivery to ${webhook.url} (webhook ${webhook.id}): ${urlError}`);
         throw new Error(`SSRF blocked: ${urlError}`);
@@ -122,6 +122,7 @@ export class WebhookService implements IWebhookService {
           'X-MeetingAI-Delivery': payload.id,
         },
         timeout: 10000,
+        ...OUTBOUND_REQUEST_OPTIONS,
       });
 
       await db.query(
