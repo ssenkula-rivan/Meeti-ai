@@ -32,6 +32,41 @@ export interface IStorageService extends AudioChunkUploader, PresignedUploadSign
   deleteByPrefix(prefix: string): Promise<number>;
 }
 
+export interface StorageClientConfig {
+  provider: string;
+  bucket: string;
+  region: string;
+  endpoint?: string;
+  forcePathStyle?: boolean;
+}
+
+export interface S3ClientInitOptions {
+  region: string;
+  endpoint?: string;
+  forcePathStyle?: boolean;
+}
+
+let degradation = '';
+
+export function storageDegradation(): string {
+  return degradation;
+}
+
+function reasonFrom(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+export function resolveS3Options(storage: StorageClientConfig): S3ClientInitOptions {
+  const region = (storage.region ?? '').trim() || 'us-east-1';
+  const endpoint = (storage.endpoint ?? '').trim().replace(/\/+$/, '');
+  if (!endpoint) return { region };
+  if (!/^https?:\/\/\S+$/i.test(endpoint)) {
+    throw new Error('STORAGE_ENDPOINT must be an absolute http(s) URL');
+  }
+  return { region, endpoint, forcePathStyle: storage.forcePathStyle === true };
+}
+
 export class StorageService implements IStorageService {
   private s3: S3Client | null = null;
   private bucket: string;
@@ -45,10 +80,13 @@ export class StorageService implements IStorageService {
 
     if (!this.useLocal) {
       try {
-        this.s3 = new S3Client({ region: config.storage.region });
+        this.s3 = new S3Client(resolveS3Options(config.storage));
+        degradation = '';
       } catch (error) {
-        console.warn('Failed to initialize S3 client, falling back to local storage');
+        this.s3 = null;
         this.useLocal = true;
+        degradation = 's3_client_init_failed';
+        console.error(JSON.stringify({ scope: 'storage', label: 'client init', detail: reasonFrom(error) }));
       }
     }
 
