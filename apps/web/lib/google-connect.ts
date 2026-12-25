@@ -1,41 +1,108 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { oauthApi, setAuthToken, type GoogleScopes } from './api';
+import { oauthApi, getAuthToken, setAuthToken, type GoogleScopes } from './api';
 
 export type GoogleFlow = 'login' | 'connect';
-export type GoogleNotice = 'connected' | 'failed' | 'denied' | 'mismatch' | '';
+export type GoogleNotice =
+  | 'connected'
+  | 'cancelled'
+  | 'blocked'
+  | 'rejected'
+  | 'unavailable'
+  | 'mismatch'
+  | 'failed'
+  | '';
+export type GoogleFailure = Exclude<GoogleNotice, ''>;
 export type GoogleOutcome =
-  | { kind: 'exchange'; code: string; state: string; flow: GoogleFlow; returnTo: string }
-  | { kind: 'denied' }
-  | { kind: 'mismatch' }
+  | { kind: 'exchange'; code: string; state: string; flow: GoogleFlow; returnTo: string; scopes: GoogleScopes }
+  | { kind: 'refused'; notice: GoogleFailure; flow: GoogleFlow; returnTo: string; scopes: GoogleScopes }
   | { kind: 'idle' };
 
 export interface GoogleIntent {
   flow: GoogleFlow;
   state: string;
   returnTo: string;
+  scopes?: GoogleScopes;
+}
+
+export interface GoogleRetry {
+  notice: GoogleFailure;
+  flow: GoogleFlow;
+  returnTo: string;
+  scopes: GoogleScopes;
 }
 
 const INTENT_KEY = 'google_oauth_intent';
-const NOTICES: GoogleNotice[] = ['connected', 'failed', 'denied', 'mismatch'];
+const NOTICES: GoogleNotice[] = [
+  'connected',
+  'cancelled',
+  'blocked',
+  'rejected',
+  'unavailable',
+  'mismatch',
+  'failed',
+];
+const SCOPE_NAMES: GoogleScopes[] = ['basic', 'calendar', 'drive', 'gmail', 'full'];
 
-export const GOOGLE_NOTICE_COPY: Record<Exclude<GoogleNotice, ''>, string> = {
+export const GOOGLE_NOTICE_COPY: Record<GoogleFailure, string> = {
   connected: 'Google account connected.',
-  failed: 'Google did not finish connecting. Open Integrations to try again.',
-  denied: 'Google sign-in was cancelled, so nothing was connected.',
+  cancelled:
+    'Google did not approve this sign-in. Try again, or continue with email.',
+  blocked:
+    'Google is not letting accounts sign in yet because the Meeti Google app is still unpublished. Continue with email for now; Google sign-in opens up as soon as it is published.',
+  rejected:
+    'Google rejected this app as an unauthorised client, so no account can sign in with it yet. Continue with email while that is fixed.',
+  unavailable: 'Google had an error answering this request. Wait a moment and try again, or use email.',
   mismatch: 'The Google response did not match this browser, so it was rejected. Try again.',
+  failed: 'Google did not finish. Try again, or pick up where you left off with email.',
 };
+
+const BLOCKED_HINTS = /test user|testing mode|not allowed|isn.?t allowed|hasn.?t been verified|not verified|unverified|api access deactivated/;
+const CANCELLED_HINTS = /denied access|user denied|cancelled|canceled/;
+const REJECTED_CODES = [
+  'unauthorized_client',
+  'unverified_client',
+  'invalid_client',
+  'redirect_uri_mismatch',
+  'origin_mismatch',
+  'configuration_invalid',
+  'invalid_scope',
+  'unsupported_response_type',
+];
+const UNAVAILABLE_CODES = [
+  'server_error',
+  'temporarily_unavailable',
+  'interaction_required',
+  'login_required',
+  'account_selection_required',
+  'unknown',
+];
+
+export function classifyGoogleError(error: string, description = ''): GoogleFailure {
+  const code = error.trim().toLowerCase();
+  const text = description.toLowerCase();
+  if (code === 'access_denied' || code === 'consent_required') {
+    if (BLOCKED_HINTS.test(text)) return 'blocked';
+    if (CANCELLED_HINTS.test(text)) return 'cancelled';
+    return 'cancelled';
+  }
+  if (REJECTED_CODES.includes(code)) return 'rejected';
+  if (UNAVAILABLE_CODES.includes(code)) return 'unavailable';
+  return 'failed';
+}
 
 export function isSafeReturnPath(path: string): boolean {
   return path.startsWith('/') && !path.startsWith('//') && !path.includes('://') && !path.includes('\\');
 }
 
 export function serializeGoogleIntent(intent: GoogleIntent): string {
+  const scopes = intent.scopes && SCOPE_NAMES.includes(intent.scopes) ? intent.scopes : undefined;
   return JSON.stringify({
     flow: intent.flow,
     state: intent.state,
     returnTo: isSafeReturnPath(intent.returnTo) ? intent.returnTo : '/',
+    ...(scopes ? { scopes } : {}),
   });
 }
 
@@ -46,7 +113,8 @@ export function parseGoogleIntent(raw: string | null): GoogleIntent | null {
     if (parsed?.flow !== 'login' && parsed?.flow !== 'connect') return null;
     if (typeof parsed.state !== 'string') return null;
     if (typeof parsed.returnTo !== 'string' || !isSafeReturnPath(parsed.returnTo)) return null;
-    return { flow: parsed.flow, state: parsed.state, returnTo: parsed.returnTo };
+    const scopes = SCOPE_NAMES.includes(parsed.scopes as GoogleScopes) ? (parsed.scopes as GoogleScopes) : undefined;
+    return { flow: parsed.flow, state: parsed.state, returnTo: parsed.returnTo, ...(scopes ? { scopes } : {}) };
   } catch {
     return null;
   }
@@ -71,17 +139,32 @@ export function resolveGoogleOutcome(
   intent: GoogleIntent | null
 ): GoogleOutcome {
   const params = new URLSearchParams(search);
-  if (params.get('error')) return { kind: 'denied' };
+  const flow: GoogleFlow = intent?.flow === 'connect' ? 'connect' : 'login';
+  const returnTo = intent?.returnTo || '/';
+  const scopes = SCOPE_NAMES.includes(intent?.scopes as GoogleScopes)
+    ? (intent?.scopes as GoogleScopes)
+    : 'basic';
+  const error = params.get('error');
+  if (error) {
+    return {
+      kind: 'refused',
+      notice: classifyGoogleError(error, params.get('error_description') || ''),
+      flow,
+      returnTo,
+      scopes,
+    };
+  }
   const code = params.get('code') || '';
   if (!code) return { kind: 'idle' };
-  if (!intent || !intent.state) return { kind: 'mismatch' };
-  if (params.get('state') !== intent.state) return { kind: 'mismatch' };
+  if (!intent || !intent.state) return { kind: 'refused', notice: 'mismatch', flow, returnTo, scopes };
+  if (params.get('state') !== intent.state) return { kind: 'refused', notice: 'mismatch', flow, returnTo, scopes };
   return {
     kind: 'exchange',
     code,
     state: intent.state,
     flow: intent.flow,
     returnTo: intent.returnTo,
+    scopes,
   };
 }
 
@@ -133,19 +216,36 @@ export async function beginGoogleRedirect(
   const response = await oauthApi.getGoogleUrl(scopes, intent.flow);
   const authUrl: string | undefined = response.data?.authUrl;
   if (!authUrl) return 'Google returned no authorisation URL. Please try again.';
-  rememberGoogleIntent({ ...intent, state: response.data?.state || '' });
+  rememberGoogleIntent({ ...intent, scopes, state: response.data?.state || '' });
   window.location.href = authUrl;
   return '';
+}
+
+export function googleFallback(retry: GoogleRetry, signedIn: boolean): { href: string; label: string } {
+  if (retry.flow === 'connect') {
+    return { href: withGoogleNotice(retry.returnTo, retry.notice), label: 'Go back' };
+  }
+  if (signedIn) return { href: '/dashboard', label: 'Go to dashboard' };
+  return { href: withGoogleNotice('/login', retry.notice), label: 'Continue with email' };
 }
 
 export function useGoogleCallback(redirect: (target: string) => void) {
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
+  const [retry, setRetry] = useState<GoogleRetry | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const settled = useRef<{ outcome: GoogleOutcome } | null>(null);
   const readParams = useCallback(() => {
     const search = window.location.search;
     window.history.replaceState(null, '', `${window.location.pathname}${stripAuthCode(search)}`);
     return resolveGoogleOutcome(search, takeGoogleIntent());
+  }, []);
+
+  const refuse = useCallback((next: GoogleRetry, text: string) => {
+    setBusy(false);
+    setMessage(text);
+    setRetry(next);
+    setSignedIn(Boolean(getAuthToken()));
   }, []);
 
   useEffect(() => {
@@ -159,18 +259,21 @@ export function useGoogleCallback(redirect: (target: string) => void) {
       setMessage('This page is the Google return address. Open it from a sign-in or connect button.');
       return;
     }
-    if (outcome.kind === 'denied') {
-      setBusy(false);
-      setMessage(GOOGLE_NOTICE_COPY.denied);
-      return;
-    }
-    if (outcome.kind === 'mismatch') {
-      setBusy(false);
-      setMessage(GOOGLE_NOTICE_COPY.mismatch);
+    if (outcome.kind === 'refused') {
+      refuse(
+        { notice: outcome.notice, flow: outcome.flow, returnTo: outcome.returnTo, scopes: outcome.scopes },
+        GOOGLE_NOTICE_COPY[outcome.notice]
+      );
       return;
     }
 
     const finish = async () => {
+      const rewind: GoogleRetry = {
+        notice: 'failed',
+        flow: outcome.flow,
+        returnTo: outcome.returnTo,
+        scopes: outcome.scopes,
+      };
       try {
         if (outcome.flow === 'login') {
           const response = await oauthApi.handleGoogleCallback(outcome.code, outcome.state);
@@ -182,8 +285,10 @@ export function useGoogleCallback(redirect: (target: string) => void) {
         if (active) redirect(withGoogleNotice(outcome.returnTo, 'connected'));
       } catch (error) {
         if (!active) return;
-        setBusy(false);
-        setMessage(outcome.flow === 'login' ? loginFailureMessage(error) : connectFailureMessage(error));
+        refuse(
+          rewind,
+          outcome.flow === 'login' ? loginFailureMessage(error) : connectFailureMessage(error)
+        );
       }
     };
 
@@ -191,7 +296,28 @@ export function useGoogleCallback(redirect: (target: string) => void) {
     return () => {
       active = false;
     };
-  }, [redirect, readParams]);
+  }, [redirect, readParams, refuse]);
 
-  return { busy, message };
+  const tryAgain = useCallback(async () => {
+    if (!retry) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const text = await beginGoogleRedirect(retry.scopes, {
+        flow: retry.flow,
+        returnTo: retry.returnTo,
+      });
+      if (text) {
+        setBusy(false);
+        setMessage(text);
+      }
+    } catch (error) {
+      setBusy(false);
+      setMessage(retry.flow === 'login' ? loginFailureMessage(error) : connectFailureMessage(error));
+    }
+  }, [retry]);
+
+  const fallback = retry ? googleFallback(retry, signedIn) : null;
+
+  return { busy, message, canRetry: Boolean(retry), tryAgain, signedIn, fallback };
 }
