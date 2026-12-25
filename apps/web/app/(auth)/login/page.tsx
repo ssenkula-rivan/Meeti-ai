@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, setAuthToken } from '@/lib/api';
-import { beginGoogleRedirect, loginFailureMessage } from '@/lib/google-connect';
+import { beginGoogleRedirect, GOOGLE_NOTICE_COPY, loginFailureMessage, readGoogleNotice } from '@/lib/google-connect';
 import { Icon } from '@/components/dashboard';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
@@ -46,6 +46,11 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [greetingIndex, setGreetingIndex] = useState(0);
+
+  useEffect(() => {
+    const notice = readGoogleNotice(window.location.search);
+    if (notice) setError(GOOGLE_NOTICE_COPY[notice]);
+  }, []);
 
   useEffect(() => {
     const hold = 3600 + greetings[greetingIndex].length * 55;

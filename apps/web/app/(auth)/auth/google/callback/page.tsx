@@ -9,7 +9,7 @@ import { useGoogleCallback } from '@/lib/google-connect';
 export default function GoogleCallbackPage() {
   const router = useRouter();
   const redirect = useCallback((target: string) => router.replace(target), [router]);
-  const { busy, message } = useGoogleCallback(redirect);
+  const { busy, message, canRetry, tryAgain, signedIn, fallback } = useGoogleCallback(redirect);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface-soft px-4 text-foreground">
@@ -30,18 +30,38 @@ export default function GoogleCallbackPage() {
             <h1 className="text-lg font-semibold">Google did not finish</h1>
             <p className="mt-2 text-sm text-muted-foreground">{message}</p>
             <div className="mt-6 flex flex-col gap-2">
-              <Link
-                href="/dashboard"
-                className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90"
-              >
-                Go to dashboard
-              </Link>
-              <Link
-                href="/login"
-                className="w-full rounded-xl border border-border px-4 py-3 text-sm font-semibold text-foreground transition hover:bg-surface-soft"
-              >
-                Back to sign in
-              </Link>
+              {canRetry ? (
+                <button
+                  type="button"
+                  onClick={() => void tryAgain()}
+                  className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90"
+                >
+                  Try Google again
+                </button>
+              ) : null}
+              {fallback ? (
+                <Link
+                  href={fallback.href}
+                  className="w-full rounded-xl border border-border px-4 py-3 text-sm font-semibold text-foreground transition hover:bg-surface-soft"
+                >
+                  {fallback.label}
+                </Link>
+              ) : (
+                <Link
+                  href="/login"
+                  className="w-full rounded-xl border border-border px-4 py-3 text-sm font-semibold text-foreground transition hover:bg-surface-soft"
+                >
+                  Back to sign in
+                </Link>
+              )}
+              {signedIn && fallback && fallback.href !== '/dashboard' ? (
+                <Link
+                  href="/dashboard"
+                  className="w-full rounded-xl px-4 py-2 text-sm font-semibold text-muted-foreground transition hover:text-foreground"
+                >
+                  Go to dashboard
+                </Link>
+              ) : null}
             </div>
           </>
         )}

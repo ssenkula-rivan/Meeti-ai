@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyGoogleError,
   connectFailureMessage,
+  GOOGLE_NOTICE_COPY,
+  googleFallback,
   isSafeReturnPath,
   loginFailureMessage,
   parseGoogleIntent,
@@ -92,13 +95,94 @@ describe('google intent storage', () => {
     expect(parseGoogleIntent(JSON.stringify({ flow: 'login', state: 7, returnTo: '/' }))).toBeNull();
     expect(parseGoogleIntent(JSON.stringify({ flow: 'login', state: 'a', returnTo: '//evil.example' }))).toBeNull();
   });
+
+  it('keeps the requested scopes so a retry asks for the same access', () => {
+    const intent = { flow: 'connect' as const, state: 'abc', returnTo: '/permissions', scopes: 'calendar' as const };
+    expect(parseGoogleIntent(serializeGoogleIntent(intent))).toEqual(intent);
+  });
+
+  it('drops an invented scope name instead of trusting stored JSON', () => {
+    expect(parseGoogleIntent(JSON.stringify({ flow: 'login', state: 'a', returnTo: '/', scopes: 'owner' })))
+      .toEqual({ flow: 'login', state: 'a', returnTo: '/' });
+  });
+});
+
+describe('classifyGoogleError', () => {
+  it('names the Testing-mode allowlist instead of blaming the user', () => {
+    expect(classifyGoogleError('access_denied', 'The app is in testing mode. Add a test user.')).toBe('blocked');
+    expect(classifyGoogleError('access_denied', "This account isn't allowed because the app hasn't been verified")).toBe('blocked');
+    expect(classifyGoogleError('access_denied', 'API access deactivated for project')).toBe('blocked');
+  });
+
+  it('calls a real cancellation a cancellation', () => {
+    expect(classifyGoogleError('access_denied', 'The user has denied access to all application scopes.')).toBe('cancelled');
+    expect(classifyGoogleError('access_denied')).toBe('cancelled');
+  });
+
+  it('flags credentials Google will never accept as the developer problem they are', () => {
+    expect(classifyGoogleError('unauthorized_client')).toBe('rejected');
+    expect(classifyGoogleError('redirect_uri_mismatch')).toBe('rejected');
+    expect(classifyGoogleError('invalid_scope')).toBe('rejected');
+  });
+
+  it('separates a Google outage from a refusal', () => {
+    expect(classifyGoogleError('server_error')).toBe('unavailable');
+    expect(classifyGoogleError('temporarily_unavailable')).toBe('unavailable');
+  });
+
+  it('does not invent a cause for an unknown code', () => {
+    expect(classifyGoogleError('brand_new_code')).toBe('failed');
+  });
+});
+
+describe('googleFallback', () => {
+  const refusal = { notice: 'blocked' as const, flow: 'login' as const, returnTo: '/', scopes: 'basic' as const };
+
+  it('never points a stranger at a page that will throw them back to sign in', () => {
+    expect(googleFallback(refusal, false)).toEqual({
+      href: '/login?google=blocked',
+      label: 'Continue with email',
+    });
+  });
+
+  it('offers the dashboard only when a session actually exists', () => {
+    expect(googleFallback(refusal, true)).toEqual({ href: '/dashboard', label: 'Go to dashboard' });
+  });
+
+  it('returns a failed connect to the page that started it, carrying the reason', () => {
+    expect(
+      googleFallback({ ...refusal, flow: 'connect', returnTo: '/dashboard/integrations' }, true)
+    ).toEqual({ href: '/dashboard/integrations?google=blocked', label: 'Go back' });
+  });
 });
 
 describe('resolveGoogleOutcome', () => {
   const intent = { flow: 'connect' as const, state: 'abc123', returnTo: '/permissions' };
 
   it('reports a cancelled consent instead of inventing a success', () => {
-    expect(resolveGoogleOutcome('?error=access_denied&state=abc123', intent)).toEqual({ kind: 'denied' });
+    expect(resolveGoogleOutcome('?error=access_denied&state=abc123', intent)).toEqual({
+      kind: 'refused',
+      notice: 'cancelled',
+      flow: 'connect',
+      returnTo: '/permissions',
+      scopes: 'basic',
+    });
+  });
+
+  it('carries the allowlist reason and the originating flow so the card can retry correctly', () => {
+    const scoped = { ...intent, scopes: 'calendar' as const };
+    expect(
+      resolveGoogleOutcome(
+        '?error=access_denied&error_description=The+app+is+in+testing+mode&state=abc123',
+        scoped
+      )
+    ).toEqual({
+      kind: 'refused',
+      notice: 'blocked',
+      flow: 'connect',
+      returnTo: '/permissions',
+      scopes: 'calendar',
+    });
   });
 
   it('stays idle when Google returned nothing to exchange', () => {
@@ -106,7 +190,13 @@ describe('resolveGoogleOutcome', () => {
   });
 
   it('refuses a code whose state is not the one this browser asked for', () => {
-    expect(resolveGoogleOutcome('?code=xyz&state=other', intent)).toEqual({ kind: 'mismatch' });
+    expect(resolveGoogleOutcome('?code=xyz&state=other', intent)).toEqual({
+      kind: 'refused',
+      notice: 'mismatch',
+      flow: 'connect',
+      returnTo: '/permissions',
+      scopes: 'basic',
+    });
   });
 
   it('exchanges for the flow the button asked for and carries the state back', () => {
@@ -116,16 +206,27 @@ describe('resolveGoogleOutcome', () => {
       state: 'abc123',
       flow: 'connect',
       returnTo: '/permissions',
+      scopes: 'basic',
     });
   });
 
   it('refuses a code that arrives with no intent stored in this browser', () => {
-    expect(resolveGoogleOutcome('?code=xyz&state=abc123', null)).toEqual({ kind: 'mismatch' });
+    expect(resolveGoogleOutcome('?code=xyz&state=abc123', null)).toEqual({
+      kind: 'refused',
+      notice: 'mismatch',
+      flow: 'login',
+      returnTo: '/',
+      scopes: 'basic',
+    });
   });
 
   it('refuses a code when the stored intent carries no state', () => {
     expect(resolveGoogleOutcome('?code=xyz&state=abc123', { ...intent, state: '' })).toEqual({
-      kind: 'mismatch',
+      kind: 'refused',
+      notice: 'mismatch',
+      flow: 'connect',
+      returnTo: '/permissions',
+      scopes: 'basic',
     });
   });
 });
@@ -134,8 +235,27 @@ describe('returning notices', () => {
   it('only accepts the notices the callback can produce', () => {
     expect(readGoogleNotice('?google=connected')).toBe('connected');
     expect(readGoogleNotice('?google=mismatch')).toBe('mismatch');
+    expect(readGoogleNotice('?google=blocked')).toBe('blocked');
     expect(readGoogleNotice('?google=%3Cscript%3E')).toBe('');
     expect(readGoogleNotice('?tab=google')).toBe('');
+  });
+
+  it('retires the blanket denied notice that hid the real cause', () => {
+    expect(readGoogleNotice('?google=denied')).toBe('');
+  });
+
+  it('gives every failure its own actionable wording', () => {
+    const copies = Object.values(GOOGLE_NOTICE_COPY);
+    expect(new Set(copies).size).toBe(copies.length);
+    expect(GOOGLE_NOTICE_COPY.blocked).toContain('unpublished');
+    expect(GOOGLE_NOTICE_COPY.cancelled).not.toContain('was cancelled');
+  });
+
+  it('never hands a customer an operator instruction', () => {
+    const text = Object.values(GOOGLE_NOTICE_COPY).join(' ').toLowerCase();
+    expect(text).not.toContain('cloud console');
+    expect(text).not.toContain('test user');
+    expect(text).not.toContain('redirect address');
   });
 
   it('adds the notice without dropping existing params or the hash', () => {
@@ -143,6 +263,7 @@ describe('returning notices', () => {
     expect(withGoogleNotice('/dashboard/settings?tab=google#linked', 'failed')).toBe(
       '/dashboard/settings?tab=google&google=failed#linked'
     );
+    expect(withGoogleNotice('/login', 'blocked')).toBe('/login?google=blocked');
   });
 });
 

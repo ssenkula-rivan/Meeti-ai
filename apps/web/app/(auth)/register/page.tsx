@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, setAuthToken} from '@/lib/api';
-import { beginGoogleRedirect, loginFailureMessage } from '@/lib/google-connect';
+import { beginGoogleRedirect, GOOGLE_NOTICE_COPY, loginFailureMessage, readGoogleNotice } from '@/lib/google-connect';
 import { GoogleMark } from '@/components/brand-icons';
 import { ThemeToggle } from '@/components/theme';
 import { AuthBrandPanel } from '@/components/auth-brand';
@@ -28,6 +28,11 @@ export default function RegisterPage() {
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const notice = readGoogleNotice(window.location.search);
+    if (notice) setError(GOOGLE_NOTICE_COPY[notice]);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
