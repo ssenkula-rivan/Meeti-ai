@@ -246,13 +246,17 @@ router.post('/google/callback', googleLimit, async (req, res, next) => {
       const existingUser = await userRepo.findByEmail(email);
 
       if (existingUser) {
-        if (existingUser.email_verified !== true) {
-          throw new AppError(
-            409,
-            'This Meeti account still has an unverified email address. Sign in with your password and connect Google from Settings.'
-          );
-        }
         user = existingUser;
+
+        // fetchGoogleIdentity already refused any address Google reports as unverified,
+        // so Google has proven control of this mailbox - the same proof an email
+        // verification code is meant to give us. Refusing the link here locked the real
+        // owner out of their own account and bounced them back to the sign in page.
+        if (user.email_verified !== true) {
+          await userRepo.setEmailVerified(user.id, true);
+          user = { ...user, email_verified: true };
+        }
+
         await db.query(
           `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scope)
            VALUES ($1, $2, $3, $4, $5, $6, $7)`,
