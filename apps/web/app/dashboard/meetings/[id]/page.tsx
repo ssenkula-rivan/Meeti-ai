@@ -22,6 +22,7 @@ import {
 } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
 import { AUTO_DETECT, TRANSLATION_LANGUAGES, languageLabel, normalizeLanguageCode, suggestTranslationLanguage } from '@/lib/languages';
+import { buildGoogleCalendarUrl, downloadIcs } from '@/lib/calendar-link';
 
 type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'questions' | 'risks' | 'followups' | 'files' | 'activity';
 
@@ -261,6 +262,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [copyNote, setCopyNote] = useState('');
+  const [calendarNote, setCalendarNote] = useState('');
 
   const [selectedLang, setSelectedLang] = useState('sw');
   const [translating, setTranslating] = useState(false);
@@ -575,6 +577,45 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
     setTimeout(() => setCopyNote(''), 2500);
   };
 
+  const calendarInput = () => {
+    if (!meeting || typeof window === 'undefined') return null;
+    const link = meeting.metadata?.meeting_link || '';
+    const agenda = (summary?.executive_summary || summary?.summary || '').trim();
+    const notesUrl = `${window.location.origin}/dashboard/meetings/${meeting.id}`;
+    return {
+      id: meeting.id,
+      title: meeting.title,
+      details: [agenda, actionItems.length ? `${actionItems.length} action item${actionItems.length === 1 ? '' : 's'} recorded` : '', `Full notes: ${notesUrl}`].filter(Boolean).join('\n\n'),
+      location: link || undefined,
+      start: meeting.started_at || meeting.created_at,
+      end: meeting.ended_at || undefined,
+      durationSeconds: meeting.duration_seconds,
+      url: link || undefined,
+    };
+  };
+
+  const flashCalendar = (message: string) => {
+    setCalendarNote(message);
+    setTimeout(() => setCalendarNote(''), 3000);
+  };
+
+  const openCalendar = () => {
+    const input = calendarInput();
+    setShowMoreMenu(false);
+    if (!input) return;
+    window.open(buildGoogleCalendarUrl(input), '_blank', 'noopener,noreferrer');
+    flashCalendar('Google Calendar opened — press Save to keep the event');
+  };
+
+  const saveCalendarFile = () => {
+    const input = calendarInput();
+    setShowMoreMenu(false);
+    if (!input) return;
+    flashCalendar(downloadIcs(input, `${slug}.ics`)
+      ? 'Calendar file downloaded — import it into any calendar'
+      : 'Your browser blocked the download');
+  };
+
   const removeMeeting = async () => {
     setShowMoreMenu(false);
     if (!window.confirm('Delete this meeting and its notes permanently?')) return;
@@ -850,6 +891,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                 <span className="font-medium text-primary">Notes: {languageLabel(meeting.output_language)}</span>
               ) : null}
               {copyNote ? <span className="font-medium text-success">{copyNote}</span> : null}
+              {calendarNote ? <span className="font-medium text-success">{calendarNote}</span> : null}
             </div>
           </div>
 
@@ -869,6 +911,8 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                     {meeting.status === 'completed' ? 'Record again' : 'Start recording'}
                   </button>
                   <button onClick={reprocess} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Reprocess recording</button>
+                  <button onClick={openCalendar} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Add to Google Calendar</button>
+                  <button onClick={saveCalendarFile} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download calendar file (.ics)</button>
                   <button onClick={archiveMeeting} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Move to archive</button>
                   <button onClick={removeMeeting} className="block w-full px-4 py-2 text-left font-semibold text-destructive hover:bg-surface-soft">Delete permanently</button>
                 </div>
