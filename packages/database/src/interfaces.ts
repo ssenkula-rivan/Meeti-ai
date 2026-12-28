@@ -17,6 +17,11 @@ import {
   VerificationPurpose,
   OAuthState,
   OAuthFlowPurpose,
+  AssistantMessage,
+  AssistantRole,
+  AssistantMode,
+  AssistantSource,
+  MeetingDigest,
 } from './types';
 import { Organization, OrganizationMember } from './repositories/organizations';
 
@@ -228,3 +233,20 @@ export interface IOrganizationMembershipStore {
 export interface IOrganizationRepository
   extends IOrganizationStore,
     IOrganizationMembershipStore {}
+
+export interface AssistantMessageInput {
+  userId: string;
+  role: AssistantRole;
+  content: string;
+  mode?: AssistantMode | null;
+  model?: string | null;
+  tokens?: number;
+  sources?: AssistantSource[] | null;
+}
+
+export interface IAssistantStore {
+  append(message: AssistantMessageInput): Promise<AssistantMessage>;
+  listRecent(userId: string, limit?: number): Promise<AssistantMessage[]>;
+  clear(userId: string): Promise<number>;
+  listMeetingDigests(userId: string, limit?: number): Promise<MeetingDigest[]>;
+}

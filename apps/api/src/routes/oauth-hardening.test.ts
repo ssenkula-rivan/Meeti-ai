@@ -72,6 +72,13 @@ const h = vi.hoisted(() => {
           ) || null
         );
       }
+      if (text.includes('SELECT * FROM oauth_accounts WHERE user_id')) {
+        return (
+          state.oauthAccounts.find(
+            (r) => r.provider === params[1] && r.user_id === params[0]
+          ) || null
+        );
+      }
       throw new Error(`unexpected sql: ${text}`);
     }
   }
@@ -328,6 +335,43 @@ describe('GET /oauth/google/url', () => {
     expect(authUrl).not.toContain(row.code_verifier);
   });
 
+  it('requests exactly the capability combination it is handed', async () => {
+    const { authUrl } = await issueUrl('drive,gmail');
+    const scope = new URL(authUrl).searchParams.get('scope') || '';
+
+    expect(scope).toContain('userinfo.email');
+    expect(scope).toContain('drive.file');
+    expect(scope).toContain('gmail.send');
+    expect(scope).not.toContain('calendar.events');
+    expect(state.states[0].scopes).toBe('drive,gmail');
+  });
+
+  it('expands full into every capability so one consent switches them all on', async () => {
+    const { authUrl } = await issueUrl('full');
+    const scope = new URL(authUrl).searchParams.get('scope') || '';
+
+    expect(['drive.file', 'gmail.send', 'calendar.events'].every((name) => scope.includes(name))).toBe(true);
+  });
+
+  it('refuses to forward an unlisted scope name to Google', async () => {
+    const { authUrl } = await issueUrl('drive,https://www.googleapis.com/auth/drive');
+    const scope = new URL(authUrl).searchParams.get('scope') || '';
+
+    expect(scope.split(' ')).toEqual([
+      'https://www.googleapis.com/auth/userinfo.email',
+      'https://www.googleapis.com/auth/userinfo.profile',
+      'https://www.googleapis.com/auth/drive.file',
+    ]);
+  });
+
+  it('asks for profile scopes only when the tier is unrecognised', async () => {
+    const { authUrl } = await issueUrl('bogus');
+    const scope = new URL(authUrl).searchParams.get('scope') || '';
+
+    expect(scope).not.toContain('drive.file');
+    expect(scope.split(' ')).toHaveLength(2);
+  });
+
   it('keeps a sign-in a sign-in even when a session token is attached', async () => {
     const { config } = await import('../config');
     const jwt = (await import('jsonwebtoken')).default;
@@ -518,6 +562,66 @@ describe('POST /oauth/google/connect', () => {
     expect(res.status).toBe(200);
     expect(state.oauthAccounts[0].user_id).toBe('user-a');
     expect(state.tokenCalls[0].code_verifier).toBe(state.states[0].code_verifier);
+  });
+});
+
+describe('DELETE /oauth/google', () => {
+  async function session(userId: string) {
+    const { config } = await import('../config');
+    const jwt = (await import('jsonwebtoken')).default;
+    return jwt.sign({ userId }, config.jwt.secret);
+  }
+
+  async function connectedToken(userId: string) {
+    signedInAs(userId);
+    const token = await session(userId);
+    const { state: issued } = await issueUrl('calendar', token, 'connect');
+    const linked = await call('POST', '/oauth/google/connect', { code: 'x', state: issued }, token);
+    expect(linked.status).toBe(200);
+    return token;
+  }
+
+  it('cuts the grant at Google instead of only forgetting it locally', async () => {
+    const { OAuth2Client } = await import('google-auth-library');
+    const revoked: string[] = [];
+    const spy = vi.spyOn(OAuth2Client.prototype as any, 'revokeToken').mockImplementation(async (value: string) => {
+      revoked.push(value);
+      return { data: {}, status: 200 };
+    });
+    const token = await connectedToken('user-a');
+
+    const res = await call('DELETE', '/oauth/google', undefined, token);
+
+    expect(res.status).toBe(200);
+    expect(revoked).toHaveLength(1);
+    expect(revoked[0]).toContain('google-refresh-token-keep-me');
+    expect(state.oauthAccounts).toHaveLength(0);
+    expect(res.body.revoked).toBe(true);
+    spy.mockRestore();
+  });
+
+  it('still forgets the account when Google will not revoke, without logging the token', async () => {
+    const { OAuth2Client } = await import('google-auth-library');
+    const spy = vi.spyOn(OAuth2Client.prototype as any, 'revokeToken').mockImplementation(async () => {
+      throw new Error('Request failed with status code 400: https://oauth2.googleapis.com/revoke?token=ya29.leak-me');
+    });
+    const token = await connectedToken('user-b');
+
+    const res = await call('DELETE', '/oauth/google', undefined, token);
+
+    expect(res.body).toMatchObject({ success: true, revoked: false });
+    expect(state.oauthAccounts).toHaveLength(0);
+    expect(state.logs.join('\n')).not.toContain('ya29.leak-me');
+    spy.mockRestore();
+  });
+
+  it('answers success for an account that never connected', async () => {
+    signedInAs('user-c');
+    const token = await session('user-c');
+
+    const res = await call('DELETE', '/oauth/google', undefined, token);
+
+    expect(res).toMatchObject({ status: 200, body: { success: true, revoked: false } });
   });
 });
 

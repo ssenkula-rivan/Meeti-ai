@@ -78,6 +78,7 @@ export const config = {
   costs: {
     transcriptionUsdPerMinute: parseFloat(process.env.AI_TRANSCRIPTION_USD_PER_MIN || '0.006'),
     analysisUsdPerCall: parseFloat(process.env.AI_ANALYSIS_USD_PER_CALL || '0.01'),
+    assistantUsdPerMTokens: parseFloat(process.env.AI_USD_PER_MTOKENS || '5'),
   },
 
   billing: {
@@ -122,6 +123,8 @@ export const config = {
       meetingMax: parseInt(process.env.MEETING_RATE_LIMIT_MAX || '60', 10),
       exportWindowMs: parseInt(process.env.EXPORT_RATE_LIMIT_WINDOW_MS || '3600000', 10),
       exportMax: parseInt(process.env.EXPORT_RATE_LIMIT_MAX || '20', 10),
+      assistantWindowMs: parseInt(process.env.ASSISTANT_RATE_LIMIT_WINDOW_MS || '60000', 10),
+      assistantMax: parseInt(process.env.ASSISTANT_RATE_LIMIT_MAX || '15', 10),
     },
   },
 

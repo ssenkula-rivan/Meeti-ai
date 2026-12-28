@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { AssistantSource, RawAssistantMessage } from './assistant';
 
 const TOKEN_KEY = 'auth_token';
 
@@ -253,7 +254,12 @@ export const authApi = {
     api.delete<{ success: boolean; message: string }>('/auth/account', { data: { password } }),
 };
 
-export type GoogleScopes = 'basic' | 'calendar' | 'drive' | 'gmail' | 'full';
+export type GoogleCapability = 'drive' | 'gmail' | 'calendar';
+export type GoogleScopes =
+  | 'basic'
+  | 'full'
+  | GoogleCapability
+  | `${GoogleCapability},${GoogleCapability}`;
 
 export const oauthApi = {
   getGoogleUrl: (scopes: GoogleScopes = 'basic', flow: 'login' | 'connect' = 'login') =>
@@ -265,7 +271,7 @@ export const oauthApi = {
   connectGoogle: (code: string, state: string) =>
     api.post<{ success: boolean }>('/oauth/google/connect', { code, state }),
 
-  disconnectGoogle: () => api.delete('/oauth/google'),
+  disconnectGoogle: () => api.delete<{ success: boolean; revoked: boolean }>('/oauth/google'),
 
   getConnectedAccounts: () => api.get<{ accounts: any[] }>('/oauth/accounts'),
 };
@@ -405,9 +411,11 @@ export interface UsageSummary {
     storageGB: number;
     manualNotes: string;
     templates: string;
+    aiTokens: number;
   };
   transcriptionMinutes: { limit: number; used: number; remaining: number };
   exports: { limit: number; used: number; remaining: number };
+  aiTokens: { limit: number; used: number; remaining: number };
 }
 
 export const billingApi = {
@@ -581,15 +589,11 @@ export const integrationsApi = {
 };
 
 export const exportsApi = {
-  downloadPDF: (meetingId: string) => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    return `${apiUrl}/exports/meeting/${meetingId}/pdf`;
-  },
+  downloadPDF: (meetingId: string) =>
+    api.get<Blob>(`/exports/meeting/${meetingId}/pdf`, { responseType: 'blob' }),
 
-  downloadDOCX: (meetingId: string) => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    return `${apiUrl}/exports/meeting/${meetingId}/docx`;
-  },
+  downloadDOCX: (meetingId: string) =>
+    api.get<Blob>(`/exports/meeting/${meetingId}/docx`, { responseType: 'blob' }),
 };
 
 export const slackApi = {
@@ -759,6 +763,22 @@ export const tagsApi = {
     api.delete<{ success: boolean }>(`/tags/meetings/${meetingId}/${tagId}`),
   getForMeeting: (meetingId: string) =>
     api.get<TagItem[]>(`/tags/meetings/${meetingId}`),
+};
+
+export interface AssistantReply {
+  mode: 'ai' | 'search';
+  sources: AssistantSource[] | null;
+  assistant: RawAssistantMessage;
+}
+
+export const assistantApi = {
+  thread: (limit = 40) =>
+    api.get<{ messages: RawAssistantMessage[] }>('/assistant/messages', { params: { limit } }),
+
+  ask: (content: string, meetingId?: string) =>
+    api.post<AssistantReply>('/assistant/messages', meetingId ? { content, meetingId } : { content }),
+
+  clear: () => api.delete<{ removed: number }>('/assistant/messages'),
 };
 
 export default api;

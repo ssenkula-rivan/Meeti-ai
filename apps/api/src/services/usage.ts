@@ -113,9 +113,10 @@ export class UsageService {
 
   async summary(userId: string) {
     const plan = await this.resolvePlan(userId);
-    const [minutesUsed, exportsUsed] = await Promise.all([
+    const [minutesUsed, exportsUsed, tokensUsed] = await Promise.all([
       this.sumUsage(userId, 'transcription_minutes'),
       this.countUsage(userId, 'export'),
+      this.sumUsage(userId, 'ai_tokens'),
     ]);
     const round = (n: number) => Math.round(n * 100) / 100;
     return {
@@ -130,6 +131,11 @@ export class UsageService {
         limit: plan.limits.exports,
         used: exportsUsed,
         remaining: Math.max(0, plan.limits.exports - exportsUsed),
+      },
+      aiTokens: {
+        limit: plan.limits.aiTokens,
+        used: Math.trunc(tokensUsed),
+        remaining: Math.max(0, plan.limits.aiTokens - Math.trunc(tokensUsed)),
       },
     };
   }
@@ -163,6 +169,18 @@ export class UsageService {
         `You've used all ${plan.limits.exports} exports included in the ${plan.name} plan this month. Upgrade for more, or copy your notes directly (always free).`
       );
     }
+  }
+
+  async assertAssistantTokens(userId: string): Promise<ResolvedPlan> {
+    const plan = await this.resolvePlan(userId);
+    const used = await this.sumUsage(userId, 'ai_tokens');
+    if (used >= plan.limits.aiTokens) {
+      throw new AppError(
+        402,
+        `You've used the ${shortNumber(plan.limits.aiTokens)} AI tokens included in the ${plan.name} plan this month. Your notes and manual search stay free — upgrade for a larger AI allowance.`
+      );
+    }
+    return plan;
   }
 
   async record(opts: {
@@ -213,6 +231,25 @@ export class UsageService {
       metadata: { meetingId, format },
     });
   }
+
+  async meterAssistantTurn(userId: string, tokens: number, model: string | null): Promise<void> {
+    if (!Number.isFinite(tokens) || tokens <= 0) return;
+    const amount = Math.trunc(tokens);
+    await this.record({
+      userId,
+      resourceType: 'ai_tokens',
+      amount,
+      unit: 'tokens',
+      cost: Math.round((amount / 1_000_000) * config.costs.assistantUsdPerMTokens * 1_000_000) / 1_000_000,
+      metadata: { feature: 'assistant', model: model || 'none' },
+    });
+  }
+}
+
+function shortNumber(value: number): string {
+  if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}M`;
+  if (value >= 1_000) return `${Math.round(value / 100) / 10}k`;
+  return String(value);
 }
 
 export function getUsageService(db: Queryable): UsageService {

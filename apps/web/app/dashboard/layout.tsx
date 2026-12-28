@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import DashboardShell from '@/components/dashboard-shell';
+import { AssistantLauncher, AssistantPanel, AssistantProvider } from '@/components/assistant';
 
 export const metadata: Metadata = {
   title: {
@@ -14,5 +15,11 @@ export const metadata: Metadata = {
 };
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return <DashboardShell>{children}</DashboardShell>;
+  return (
+    <AssistantProvider>
+      <DashboardShell>{children}</DashboardShell>
+      <AssistantPanel />
+      <AssistantLauncher />
+    </AssistantProvider>
+  );
 }

@@ -6,6 +6,7 @@ import {
   GOOGLE_NOTICE_COPY,
   googleFallback,
   isSafeReturnPath,
+  isScopeTier,
   loginFailureMessage,
   parseGoogleIntent,
   readAuthCode,
@@ -306,5 +307,43 @@ describe('loginFailureMessage', () => {
   it('surfaces the server reason for a rejected code', () => {
     expect(loginFailureMessage({ response: { status: 400, data: { error: 'Invalid authorization code' } } }))
       .toBe('Invalid authorization code');
+  });
+});
+
+describe('isScopeTier', () => {
+  it('accepts the single tiers', () => {
+    expect(['basic', 'calendar', 'drive', 'gmail', 'full'].every(isScopeTier)).toBe(true);
+  });
+
+  it('accepts capability combinations so a partial turn-off survives the round trip', () => {
+    expect(isScopeTier('drive,gmail')).toBe(true);
+    expect(isScopeTier('calendar,drive,gmail')).toBe(true);
+  });
+
+  it('refuses invented scopes, duplicates and oversized values', () => {
+    expect(isScopeTier('drive,openid')).toBe(false);
+    expect(isScopeTier('drive,drive')).toBe(false);
+    expect(isScopeTier('gmail,gmail,gmail,gmail')).toBe(false);
+    expect(isScopeTier('https://www.googleapis.com/auth/drive')).toBe(false);
+    expect(isScopeTier('')).toBe(false);
+    expect(isScopeTier(undefined)).toBe(false);
+  });
+});
+
+describe('connect intent with a combination tier', () => {
+  it('keeps the exact scopes the user was asked to approve', () => {
+    const intent = { flow: 'connect' as const, state: 'abc123', returnTo: '/dashboard/integrations', scopes: 'drive,gmail' as const };
+    const restored = parseGoogleIntent(serializeGoogleIntent(intent));
+    const outcome = resolveGoogleOutcome('?code=xyz&state=abc123', restored);
+
+    expect(restored?.scopes).toBe('drive,gmail');
+    expect(outcome).toMatchObject({ kind: 'exchange', scopes: 'drive,gmail', flow: 'connect' });
+  });
+
+  it('degrades an unknown tier to basic instead of forwarding it to Google', () => {
+    const restored = parseGoogleIntent(JSON.stringify({ flow: 'connect', state: 'a'.repeat(20), returnTo: '/', scopes: 'drive,openid' }));
+    expect(restored?.scopes).toBeUndefined();
+    expect(resolveGoogleOutcome('', restored).kind).toBe('idle');
+    expect(resolveGoogleOutcome('?code=xyz&state=' + 'a'.repeat(20), restored)).toMatchObject({ scopes: 'basic' });
   });
 });

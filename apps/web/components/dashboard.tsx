@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { actionItemsApi, authApi, clearAuthToken, type UserProfileResponse } from '@/lib/api';
+import { useAssistant } from '@/components/assistant';
 import { LogoMark } from '@/components/logo';
 
 
@@ -278,6 +279,7 @@ export function Sidebar({
   }, []);
 
   const view = useViewParam();
+  const { openPanel } = useAssistant();
 
   const isActive = (href: string, exact?: boolean) => {
     const path = href.split('?')[0];
@@ -333,9 +335,9 @@ export function Sidebar({
         <Icon.Sparkles className="h-5 w-5 text-primary" />
         <p className="mt-2.5 text-sm font-semibold text-foreground">Less notes. More focus.</p>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Let Meeti capture the details while you stay in the conversation.</p>
-        <Link href="/dashboard/ai" className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90">
+        <button type="button" onClick={() => openPanel()} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90">
           Meet your AI assistant
-        </Link>
+        </button>
       </div>
 
       <div className="mt-4 space-y-0.5 border-t border-border pt-4">

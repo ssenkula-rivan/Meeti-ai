@@ -18,7 +18,7 @@ import { AppError } from '../middleware/error-handler';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { rateLimit } from '../middleware/rate-limit';
 import jwt from 'jsonwebtoken';
-import { encryptSecret } from '../lib/crypto';
+import { decryptSecret, encryptSecret } from '../lib/crypto';
 
 const router = Router();
 const db: Queryable = new Database(config.database);
@@ -81,25 +81,37 @@ async function consumeState(
 function logOAuthFailure(scope: string, error: unknown): void {
   const err = error as { response?: { status?: number }; message?: string };
   const status = err?.response?.status ? ` (HTTP ${err.response.status})` : '';
-  const reason = String(err?.message || 'unknown error').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
+  const reason = String(err?.message || 'unknown error')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/([?&]token=)\S+/gi, '$1[redacted]');
   console.error(`${scope}: ${reason.slice(0, 200)}${status}`);
 }
 
+const GOOGLE_PROFILE_SCOPES = [
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
+];
+
+const GOOGLE_CAPABILITY_SCOPES: Record<string, string> = {
+  drive: 'https://www.googleapis.com/auth/drive.file',
+  gmail: 'https://www.googleapis.com/auth/gmail.send',
+  calendar: 'https://www.googleapis.com/auth/calendar.events',
+};
+
+function parseCapabilities(requested: string): string[] {
+  const tokens = String(requested || '')
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.includes('full')) return Object.keys(GOOGLE_CAPABILITY_SCOPES);
+  return [...new Set(tokens.filter((token) => token in GOOGLE_CAPABILITY_SCOPES))];
+}
+
 function googleScopes(requested: string): string[] {
-  const scopes = [
-    'https://www.googleapis.com/auth/userinfo.email',
-    'https://www.googleapis.com/auth/userinfo.profile',
+  return [
+    ...GOOGLE_PROFILE_SCOPES,
+    ...parseCapabilities(requested).map((capability) => GOOGLE_CAPABILITY_SCOPES[capability]),
   ];
-  if (requested === 'full' || requested === 'drive') {
-    scopes.push('https://www.googleapis.com/auth/drive.file');
-  }
-  if (requested === 'full' || requested === 'gmail') {
-    scopes.push('https://www.googleapis.com/auth/gmail.send');
-  }
-  if (requested === 'full' || requested === 'calendar') {
-    scopes.push('https://www.googleapis.com/auth/calendar.events');
-  }
-  return scopes;
 }
 
 async function fetchGoogleIdentity(accessToken: string): Promise<any> {
@@ -365,12 +377,35 @@ router.post('/google/connect', authenticate, googleLimit, async (req: AuthReques
 
 router.delete('/google', authenticate, async (req: AuthRequest, res, next) => {
   try {
+    const account = await db.queryOne(
+      'SELECT * FROM oauth_accounts WHERE user_id = $1 AND provider = $2',
+      [req.userId, 'google']
+    );
+
+    let revoked = false;
+    const refreshToken = account?.refresh_token ? decryptSecret(account.refresh_token) : '';
+    const accessToken = account?.access_token ? decryptSecret(account.access_token) : '';
+
+    if (refreshToken || accessToken) {
+      try {
+        const revoker = new OAuth2Client(
+          process.env.GOOGLE_CLIENT_ID,
+          process.env.GOOGLE_CLIENT_SECRET,
+          process.env.GOOGLE_REDIRECT_URI
+        );
+        await revoker.revokeToken(refreshToken || accessToken);
+        revoked = true;
+      } catch (error) {
+        logOAuthFailure('Google token revoke skipped', error);
+      }
+    }
+
     await db.query(
       'DELETE FROM oauth_accounts WHERE user_id = $1 AND provider = $2',
       [req.userId, 'google']
     );
 
-    res.json({ success: true });
+    res.json({ success: true, revoked });
   } catch (error) {
     next(error);
   }
