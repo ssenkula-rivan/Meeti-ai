@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { meetingsApi, exportsApi, type Meeting, clearAuthToken } from '@/lib/api';
+import { exportFailureMessage, exportFilename, saveBlob } from '@/lib/google-sync';
 import { Icon } from '@/components/dashboard';
 
 const TYPE_LABELS: Record<string, string> = {
@@ -108,6 +109,7 @@ export default function MeetingsPage() {
   const [menu, setMenu] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
+  const [downloading, setDownloading] = useState('');
 
   const load = async () => {
     try {
@@ -280,6 +282,23 @@ export default function MeetingsPage() {
       setNotice('Delete failed. The meeting is still there.');
     } finally {
       setBusy('');
+    }
+  };
+
+  const downloadExport = async (m: Meeting, format: 'pdf' | 'docx') => {
+    setMenu('');
+    setDownloading(`${m.id}:${format}`);
+    try {
+      const res = format === 'pdf' ? await exportsApi.downloadPDF(m.id) : await exportsApi.downloadDOCX(m.id);
+      const filename = exportFilename(m.title, format);
+      const saved = saveBlob(res.data, filename, format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      setNotice(saved
+        ? `${format.toUpperCase()} saved to your downloads — upload it wherever you need it.`
+        : 'Your browser blocked the download. Allow downloads for this site and try again.');
+    } catch (err: any) {
+      setNotice(exportFailureMessage(err?.response?.status));
+    } finally {
+      setDownloading('');
     }
   };
 
@@ -647,12 +666,20 @@ export default function MeetingsPage() {
                                     <Link href={`/dashboard/meetings/${m.id}`} className="block px-3.5 py-2 text-sm text-foreground hover:bg-surface-soft">
                                       Open meeting
                                     </Link>
-                                    <a href={exportsApi.downloadPDF(m.id)} target="_blank" rel="noreferrer" className="block px-3.5 py-2 text-sm text-foreground hover:bg-surface-soft">
-                                      Download PDF
-                                    </a>
-                                    <a href={exportsApi.downloadDOCX(m.id)} target="_blank" rel="noreferrer" className="block px-3.5 py-2 text-sm text-foreground hover:bg-surface-soft">
-                                      Download DOCX
-                                    </a>
+                                    <button
+                                      onClick={() => downloadExport(m, 'pdf')}
+                                      disabled={downloading === `${m.id}:pdf`}
+                                      className="block w-full px-3.5 py-2 text-left text-sm text-foreground hover:bg-surface-soft disabled:opacity-50"
+                                    >
+                                      {downloading === `${m.id}:pdf` ? 'Preparing PDF…' : 'Download PDF'}
+                                    </button>
+                                    <button
+                                      onClick={() => downloadExport(m, 'docx')}
+                                      disabled={downloading === `${m.id}:docx`}
+                                      className="block w-full px-3.5 py-2 text-left text-sm text-foreground hover:bg-surface-soft disabled:opacity-50"
+                                    >
+                                      {downloading === `${m.id}:docx` ? 'Preparing DOCX…' : 'Download DOCX'}
+                                    </button>
                                     <button
                                       onClick={() => setStatus(m, m.status === 'archived' ? 'completed' : 'archived')}
                                       disabled={busy === m.id}

@@ -10,6 +10,7 @@ import {
   zoomApi, getAuthToken} from '@/lib/api';
 import { GoogleMark, SlackMark, ZoomMark } from '@/components/brand-icons';
 import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
+import { capabilityRows, type CapabilityRow } from '@/lib/google-sync';
 
 export default function IntegrationsPage() {
   const router = useRouter();
@@ -23,6 +24,7 @@ export default function IntegrationsPage() {
   const [notifyOnComplete, setNotifyOnComplete] = useState(true);
   const [notifyOnActionItems, setNotifyOnActionItems] = useState(true);
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [pendingCapability, setPendingCapability] = useState('');
   const [testingSlack, setTestingSlack] = useState(false);
   const [importingZoomId, setImportingZoomId] = useState<string | null>(null);
 
@@ -87,13 +89,37 @@ export default function IntegrationsPage() {
     }
   };
 
-  const handleDisconnectGoogle = async () => {
+  const handleToggleCapability = async (row: CapabilityRow) => {
+    if (row.plan.action === 'disconnect') {
+      await handleDisconnectGoogle(row.plan.confirmText);
+      return;
+    }
+    if (row.plan.confirmText && !window.confirm(row.plan.confirmText)) return;
+    setPendingCapability(row.key);
     try {
-      await oauthApi.disconnectGoogle();
-      setActionMessage({ type: 'success', text: 'Google disconnected' });
+      const message = await beginGoogleRedirect(row.plan.scopes, { flow: 'connect', returnTo: '/dashboard/integrations' });
+      if (message) setActionMessage({ type: 'error', text: message });
+    } catch (err) {
+      setActionMessage({ type: 'error', text: connectFailureMessage(err) });
+    } finally {
+      setPendingCapability('');
+    }
+  };
+
+  const handleDisconnectGoogle = async (confirmText = 'Disconnect Google from Meeti and turn off every sync?') => {
+    if (!window.confirm(confirmText)) return;
+    try {
+      const response = await oauthApi.disconnectGoogle();
+      setActionMessage({
+        type: 'success',
+        text: response?.data?.revoked
+          ? 'Google disconnected and Meeti access was revoked at Google.'
+          : 'Google disconnected in Meeti. Google was unreachable, so revoke Meeti in your Google account permissions too.',
+      });
+      setGoogleStatus(null);
       loadAllIntegrations();
     } catch (err: any) {
-      setActionMessage({ type: 'error', text: 'Failed to disconnect Google' });
+      setActionMessage({ type: 'error', text: 'Meeti could not disconnect Google. Try again.' });
     }
   };
 
@@ -192,6 +218,9 @@ export default function IntegrationsPage() {
     }
   };
 
+  const googleRows = capabilityRows(googleStatus);
+  const missingGoogleCapabilities = googleRows.filter((row) => !row.enabled);
+
   return (
     <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10">
         <div className="mb-8">
@@ -251,45 +280,68 @@ export default function IntegrationsPage() {
                   Sync meeting notes directly into Google Drive (DOCX/PDF), send meeting recaps through Gmail, and attach notes to Calendar events.
                 </p>
 
-                <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4">
-                  <div className="flex items-center justify-between text-xs font-medium">
-                    <span className="text-slate-600 flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${googleStatus?.canUseDrive ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                      Google Drive sync
-                    </span>
-                    <span className={googleStatus?.canUseDrive ? 'text-emerald-700' : 'text-slate-400'}>
-                      {googleStatus?.canUseDrive ? 'Active' : 'Disabled'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs font-medium">
-                    <span className="text-slate-600 flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${googleStatus?.canUseGmail ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                      Gmail follow-ups
-                    </span>
-                    <span className={googleStatus?.canUseGmail ? 'text-emerald-700' : 'text-slate-400'}>
-                      {googleStatus?.canUseGmail ? 'Active' : 'Disabled'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs font-medium">
-                    <span className="text-slate-600 flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${googleStatus?.canUseCalendar ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                      Google Calendar attach
-                    </span>
-                    <span className={googleStatus?.canUseCalendar ? 'text-emerald-700' : 'text-slate-400'}>
-                      {googleStatus?.canUseCalendar ? 'Active' : 'Disabled'}
-                    </span>
-                  </div>
+                <div className="mt-5 space-y-3.5 border-t border-slate-100 pt-4">
+                  {googleRows.map((row) => (
+                    <div key={row.key} className="text-xs font-medium">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-slate-600">
+                          <span className={`w-2 h-2 rounded-full ${row.enabled ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                          {row.label}
+                        </span>
+                        <button
+                          onClick={() => handleToggleCapability(row)}
+                          disabled={Boolean(pendingCapability)}
+                          className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                            row.enabled
+                              ? 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                              : 'border-violet-200 text-violet-700 hover:bg-violet-50'
+                          }`}
+                        >
+                          {pendingCapability === row.key ? 'Opening Google...' : row.plan.label}
+                        </button>
+                      </div>
+                      <p className="mt-1 pl-4 text-[11px] leading-relaxed text-slate-400">
+                        {pendingCapability === row.key
+                          ? row.plan.note
+                          : row.enabled
+                            ? row.blurb
+                            : row.manualHint}
+                      </p>
+                    </div>
+                  ))}
                 </div>
+
+                {missingGoogleCapabilities.length ? (
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-700">Sync manually, no Google needed</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                      Open any meeting to download DOCX or PDF, build a recap in your own mail app, or grab an .ics file for any calendar.
+                    </p>
+                    <Link href="/dashboard/meetings" className="mt-2 inline-block text-[11px] font-semibold text-violet-700 hover:underline">
+                      Pick a meeting to sync
+                    </Link>
+                  </div>
+                ) : null}
               </div>
 
-              <div className="p-6 bg-slate-50/60 border-t border-slate-100">
+              <div className="p-6 bg-slate-50/60 border-t border-slate-100 space-y-2">
                 {googleStatus?.connected ? (
-                  <button
-                    onClick={handleDisconnectGoogle}
-                    className="w-full py-2.5 px-4 rounded-xl border border-red-200 text-red-600 bg-white hover:bg-red-50 text-sm font-semibold transition"
-                  >
-                    Disconnect Google
-                  </button>
+                  <>
+                    {missingGoogleCapabilities.length ? (
+                      <button
+                        onClick={() => handleConnectGoogle('full')}
+                        className="w-full py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold shadow-xs transition"
+                      >
+                        Turn on everything
+                      </button>
+                    ) : null}
+                    <button
+                      onClick={() => handleDisconnectGoogle()}
+                      className="w-full py-2.5 px-4 rounded-xl border border-red-200 text-red-600 bg-white hover:bg-red-50 text-sm font-semibold transition"
+                    >
+                      Disconnect Google
+                    </button>
+                  </>
                 ) : (
                   <button
                     onClick={() => handleConnectGoogle('full')}

@@ -21,8 +21,19 @@ import {
   type Speaker,
 } from '@/lib/api';
 import { Icon } from '@/components/dashboard';
+import { useAssistant } from '@/components/assistant';
 import { AUTO_DETECT, TRANSLATION_LANGUAGES, languageLabel, normalizeLanguageCode, suggestTranslationLanguage } from '@/lib/languages';
 import { buildGoogleCalendarUrl, downloadIcs } from '@/lib/calendar-link';
+import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
+import {
+  buildMailDraft,
+  exportFailureMessage,
+  exportFilename,
+  openMailDraft,
+  saveBlob,
+  togglePlan,
+  type GoogleCapability,
+} from '@/lib/google-sync';
 
 type TabKey = 'summary' | 'transcript' | 'actions' | 'decisions' | 'questions' | 'risks' | 'followups' | 'files' | 'activity';
 
@@ -255,6 +266,8 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const { askAbout } = useAssistant();
+
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editType, setEditType] = useState('business');
@@ -274,6 +287,9 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailSuccess, setEmailSuccess] = useState(false);
   const [googleStatus, setGoogleStatus] = useState<any>(null);
+  const [syncNote, setSyncNote] = useState('');
+  const [exporting, setExporting] = useState('');
+  const [syncing, setSyncing] = useState('');
 
   const [showSlackModal, setShowSlackModal] = useState(false);
   const [slackStatus, setSlackStatus] = useState<any>(null);
@@ -300,6 +316,11 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
 
   useEffect(() => {
     load();
+    const notice = readGoogleNotice(window.location.search);
+    if (notice) {
+      setSyncNote(GOOGLE_NOTICE_COPY[notice]);
+      setTimeout(() => setSyncNote(''), 9000);
+    }
   }, [params.id]);
 
   const load = async () => {
@@ -712,6 +733,74 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
     }
   };
 
+  const flashSync = (message: string) => {
+    setSyncNote(message);
+    setTimeout(() => setSyncNote(''), 5000);
+  };
+
+  const saveExport = async (format: 'pdf' | 'docx') => {
+    setShowExportMenu(false);
+    setShowShareMenu(false);
+    setExporting(format);
+    try {
+      const res = format === 'pdf' ? await exportsApi.downloadPDF(params.id) : await exportsApi.downloadDOCX(params.id);
+      const filename = exportFilename(meeting?.title, format);
+      const saved = saveBlob(res.data, filename, format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      flashSync(saved
+        ? `${format.toUpperCase()} saved to your downloads — upload it to Drive or share it yourself`
+        : 'Your browser blocked the download. Allow downloads for this site and try again.');
+    } catch (err: any) {
+      setError(exportFailureMessage(err?.response?.status));
+    } finally {
+      setExporting('');
+    }
+  };
+
+  const connectCapability = async (key: GoogleCapability) => {
+    const plan = togglePlan(key, googleStatus);
+    setShowShareMenu(false);
+    setSyncing(key);
+    try {
+      const message = await beginGoogleRedirect(plan.scopes, { flow: 'connect', returnTo: `/dashboard/meetings/${params.id}` });
+      if (message) setError(message);
+    } catch (err) {
+      setError(connectFailureMessage(err));
+    } finally {
+      setSyncing('');
+    }
+  };
+
+  const recapText = () => {
+    const notesUrl = typeof window === 'undefined' ? '' : `${window.location.origin}/dashboard/meetings/${params.id}`;
+    const agenda = (summary?.executive_summary || summary?.summary || '').trim();
+    const lines = [agenda, notesUrl ? `Full notes: ${notesUrl}` : ''];
+    if (decisions.length) lines.push(['Decisions', ...decisions.map((d) => `- ${d.decision}`)].join('\n'));
+    if (actionItems.length) {
+      lines.push(['Action items', ...actionItems.map((a) => `- ${a.task}${a.assignee ? ` (${a.assignee})` : ''}${a.due_date ? ` due ${String(a.due_date).slice(0, 10)}` : ''}`)].join('\n'));
+    }
+    return lines.filter(Boolean).join('\n\n');
+  };
+
+  const openRecapMail = () => {
+    const draft = buildMailDraft({
+      recipients: emailRecipients || participants.map((p: any) => p.email || p.name).filter(Boolean),
+      subject: emailSubject || `Notes: ${meeting?.title || 'meeting'}`,
+      body: recapText(),
+    });
+    if (!draft.to.length) {
+      setError('Add at least one recipient email address first.');
+      return;
+    }
+    if (!openMailDraft(draft)) {
+      setError('Your browser did not open a mail app. Copy the notes instead.');
+      return;
+    }
+    setShowEmailModal(false);
+    flashSync(draft.truncated
+      ? 'Recap opened in your mail app, trimmed to fit — copy the rest from Meeti'
+      : 'Recap opened in your mail app — press send there');
+  };
+
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center py-24">
@@ -892,6 +981,7 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
               ) : null}
               {copyNote ? <span className="font-medium text-success">{copyNote}</span> : null}
               {calendarNote ? <span className="font-medium text-success">{calendarNote}</span> : null}
+              {syncNote ? <span className="max-w-[280px] truncate font-medium text-success">{syncNote}</span> : null}
             </div>
           </div>
 
@@ -919,6 +1009,13 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
               ) : null}
             </div>
 
+            <button
+              onClick={() => askAbout({ meetingId: params.id, title: meeting?.title || '' })}
+              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-sm font-semibold text-foreground transition hover:bg-surface-soft"
+            >
+              <Icon.Sparkles className="h-4 w-4" /> Ask Meeti
+            </button>
+
             <div className="relative">
               <button
                 onClick={() => setShowExportMenu((v) => !v)}
@@ -928,8 +1025,8 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
               </button>
               {showExportMenu ? (
                 <div className="absolute right-0 z-30 mt-1.5 w-60 overflow-hidden rounded-xl border border-border bg-card py-1 text-sm shadow-panel">
-                  <button onClick={() => { setShowExportMenu(false); window.open(exportsApi.downloadPDF(params.id), '_blank'); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download PDF</button>
-                  <button onClick={() => { setShowExportMenu(false); window.open(exportsApi.downloadDOCX(params.id), '_blank'); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download DOCX</button>
+                  <button onClick={() => saveExport('pdf')} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">{exporting === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}</button>
+                  <button onClick={() => saveExport('docx')} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">{exporting === 'docx' ? 'Preparing DOCX…' : 'Download DOCX'}</button>
                   <button onClick={() => { setShowExportMenu(false); download(`${slug}.md`, notesText(), 'text/markdown;charset=utf-8'); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download Markdown</button>
                   <button onClick={() => { setShowExportMenu(false); download(`${slug}-transcript.txt`, segments.map((s) => `[${clock(s.start_time)}] ${speakerName(s)}: ${s.text}`).join('\n')); }} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Download transcript</button>
                 </div>
@@ -955,7 +1052,14 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                   {googleStatus?.canUseDrive ? (
                     <button onClick={saveToDrive} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">Save to Google Drive</button>
                   ) : (
-                    <p className="px-4 py-2 text-xs text-muted-foreground">Google Drive not connected</p>
+                    <>
+                      <button onClick={() => connectCapability('drive')} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">
+                        {syncing === 'drive' ? 'Opening Google…' : 'Turn on Google Drive'}
+                      </button>
+                      <button onClick={() => saveExport('docx')} className="block w-full px-4 py-2 text-left text-foreground hover:bg-surface-soft">
+                        {exporting === 'docx' ? 'Preparing DOCX…' : 'Download instead, sync manually'}
+                      </button>
+                    </>
                   )}
                 </div>
               ) : null}
@@ -1600,8 +1704,8 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                       <p className="text-xs text-muted-foreground">Rendered from summary, decisions and action items</p>
                     </div>
                     <div className="flex gap-3 text-xs font-semibold text-primary">
-                      <button onClick={() => window.open(exportsApi.downloadPDF(params.id), '_blank')} className="hover:underline">PDF</button>
-                      <button onClick={() => window.open(exportsApi.downloadDOCX(params.id), '_blank')} className="hover:underline">DOCX</button>
+                      <button onClick={() => saveExport('pdf')} className="hover:underline">{exporting === 'pdf' ? '…' : 'PDF'}</button>
+                      <button onClick={() => saveExport('docx')} className="hover:underline">{exporting === 'docx' ? '…' : 'DOCX'}</button>
                       <button onClick={() => download(`${slug}.md`, notesText(), 'text/markdown;charset=utf-8')} className="hover:underline">MD</button>
                     </div>
                   </div>
@@ -1900,6 +2004,14 @@ export default function MeetingDetailPage({ params }: { params: { id: string } }
                     <p className="mr-auto text-xs text-muted-foreground">{participants.length} participant{participants.length === 1 ? '' : 's'} on this meeting</p>
                   ) : null}
                   <button type="button" onClick={() => setShowEmailModal(false)} className="rounded-lg border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-surface-soft">Cancel</button>
+                  <button type="button" onClick={openRecapMail} disabled={sendingEmail} className="rounded-lg border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-surface-soft disabled:opacity-50">
+                    Open in your mail app
+                  </button>
+                  {!googleStatus?.canUseGmail ? (
+                    <button type="button" onClick={() => connectCapability('gmail')} disabled={sendingEmail || syncing === 'gmail'} className="rounded-lg border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-surface-soft disabled:opacity-50">
+                      {syncing === 'gmail' ? 'Opening Google…' : 'Turn on Gmail'}
+                    </button>
+                  ) : null}
                   {googleStatus?.canUseGmail ? (
                     <button type="button" onClick={sendGmail} disabled={sendingEmail} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
                       {sendingEmail ? 'Sending…' : 'Send via Gmail'}

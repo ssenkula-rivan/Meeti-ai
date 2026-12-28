@@ -47,7 +47,17 @@ const NOTICES: GoogleNotice[] = [
   'email_unverified',
   'failed',
 ];
-const SCOPE_NAMES: GoogleScopes[] = ['basic', 'calendar', 'drive', 'gmail', 'full'];
+const SCOPE_SINGLE: GoogleScopes[] = ['basic', 'calendar', 'drive', 'gmail', 'full'];
+const SCOPE_CAPABILITIES = ['calendar', 'drive', 'gmail'];
+
+export function isScopeTier(value: unknown): value is GoogleScopes {
+  if (typeof value !== 'string' || !value || value.length > 32) return false;
+  if (SCOPE_SINGLE.includes(value as GoogleScopes)) return true;
+  const parts = value.split(',');
+  if (parts.length < 2 || parts.length > SCOPE_CAPABILITIES.length) return false;
+  if (!parts.every((part) => SCOPE_CAPABILITIES.includes(part))) return false;
+  return new Set(parts).size === parts.length;
+}
 
 export const GOOGLE_NOTICE_COPY: Record<GoogleFailure, string> = {
   connected: 'Google account connected.',
@@ -104,7 +114,7 @@ export function isSafeReturnPath(path: string): boolean {
 }
 
 export function serializeGoogleIntent(intent: GoogleIntent): string {
-  const scopes = intent.scopes && SCOPE_NAMES.includes(intent.scopes) ? intent.scopes : undefined;
+  const scopes = intent.scopes && isScopeTier(intent.scopes) ? intent.scopes : undefined;
   return JSON.stringify({
     flow: intent.flow,
     state: intent.state,
@@ -120,7 +130,7 @@ export function parseGoogleIntent(raw: string | null): GoogleIntent | null {
     if (parsed?.flow !== 'login' && parsed?.flow !== 'connect') return null;
     if (typeof parsed.state !== 'string') return null;
     if (typeof parsed.returnTo !== 'string' || !isSafeReturnPath(parsed.returnTo)) return null;
-    const scopes = SCOPE_NAMES.includes(parsed.scopes as GoogleScopes) ? (parsed.scopes as GoogleScopes) : undefined;
+    const scopes = isScopeTier(parsed.scopes) ? (parsed.scopes as GoogleScopes) : undefined;
     return { flow: parsed.flow, state: parsed.state, returnTo: parsed.returnTo, ...(scopes ? { scopes } : {}) };
   } catch {
     return null;
@@ -148,9 +158,7 @@ export function resolveGoogleOutcome(
   const params = new URLSearchParams(search);
   const flow: GoogleFlow = intent?.flow === 'connect' ? 'connect' : 'login';
   const returnTo = intent?.returnTo || '/';
-  const scopes = SCOPE_NAMES.includes(intent?.scopes as GoogleScopes)
-    ? (intent?.scopes as GoogleScopes)
-    : 'basic';
+  const scopes = isScopeTier(intent?.scopes) ? (intent?.scopes as GoogleScopes) : 'basic';
   const error = params.get('error');
   if (error) {
     return {

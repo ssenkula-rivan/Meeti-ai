@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { authApi, oauthApi, type Profile, getAuthToken, clearAuthToken} from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
 import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
+import { capabilityRows, type CapabilityRow } from '@/lib/google-sync';
 import { OUTPUT_LANGUAGES, withSelected } from '@/lib/languages';
 import { resetDocumentLanguage, setDocumentLanguage } from '@/lib/document-language';
 
@@ -24,6 +25,7 @@ export default function SettingsPage() {
   const [deleteError, setDeleteError] = useState('');
   const [googleStatus, setGoogleStatus] = useState<any>(null);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [pendingCapability, setPendingCapability] = useState('');
   const [formData, setFormData] = useState({
     fullName: '',
     country: '',
@@ -95,13 +97,39 @@ export default function SettingsPage() {
     }
   };
 
-  const handleDisconnectGoogle = async () => {
+  const handleDisconnectGoogle = async (confirmText = 'Disconnect Google from Meeti and turn off every sync?') => {
+    if (!window.confirm(confirmText)) return;
     try {
-      await oauthApi.disconnectGoogle();
+      const response = await oauthApi.disconnectGoogle();
       setGoogleStatus(null);
+      setMessage({
+        tone: 'info',
+        text: response?.data?.revoked
+          ? 'Google disconnected and Meeti access was revoked at Google.'
+          : 'Google disconnected in Meeti. Google was unreachable, so revoke Meeti in your Google account permissions too.',
+      });
       loadGoogleStatus();
     } catch (error) {
       console.error('Failed to disconnect Google:', error);
+      setMessage({ tone: 'error', text: 'Meeti could not disconnect Google. Try again.' });
+    }
+  };
+
+  const handleToggleCapability = async (row: CapabilityRow) => {
+    if (row.plan.action === 'disconnect') {
+      await handleDisconnectGoogle(row.plan.confirmText);
+      return;
+    }
+    if (row.plan.confirmText && !window.confirm(row.plan.confirmText)) return;
+    setPendingCapability(row.key);
+    try {
+      const notice = await beginGoogleRedirect(row.plan.scopes, { flow: 'connect', returnTo: '/dashboard/settings' });
+      if (notice) setMessage({ tone: 'error', text: notice });
+    } catch (error) {
+      console.error('Failed to start Google consent:', error);
+      setMessage({ tone: 'error', text: connectFailureMessage(error) });
+    } finally {
+      setPendingCapability('');
     }
   };
 
@@ -115,6 +143,8 @@ export default function SettingsPage() {
 
   const interfaceOptions = withSelected(OUTPUT_LANGUAGES, formData.preferredLanguage);
   const notesOptions = withSelected(OUTPUT_LANGUAGES, formData.outputLanguage);
+  const googleRows = capabilityRows(googleStatus);
+  const googleOn = googleRows.filter((row) => row.enabled);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -325,7 +355,7 @@ export default function SettingsPage() {
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">Connected accounts</h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Connect Google so Meeti can save notes to Drive, send recaps through Gmail, and add events to Calendar.
+              Turn on only what you use — Drive, Gmail or Calendar. Anything left off can still be synced by hand inside Meeti.
             </p>
 
             <div className="mt-4">
@@ -334,51 +364,69 @@ export default function SettingsPage() {
                   <div className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
                   <span className="text-sm text-slate-500 dark:text-slate-400">Checking Google connection…</span>
                 </div>
-              ) : googleStatus?.connected ? (
+              ) : (
                 <div className="rounded-xl border border-slate-200 p-4 dark:border-white/10">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-lg font-bold text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">G</span>
                       <div>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white">Google account connected</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">Access to {googleStatus.scopes?.length || 0} services</p>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                          {googleStatus?.connected ? 'Google account connected' : 'Google account not connected'}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {googleStatus?.connected
+                            ? `${googleOn.length} of ${googleRows.length} services turned on`
+                            : 'Pick only what you need, or turn everything on at once.'}
+                        </p>
                       </div>
                     </div>
-                    <button onClick={handleDisconnectGoogle} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:border-rose-500/20 dark:hover:bg-rose-500/10">
-                      Disconnect
-                    </button>
+                    {googleStatus?.connected ? (
+                      <button onClick={() => handleDisconnectGoogle()} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:border-rose-500/20 dark:hover:bg-rose-500/10">
+                        Disconnect
+                      </button>
+                    ) : null}
                   </div>
-                  <div className="mt-4 space-y-2 border-t border-slate-100 pt-4 dark:border-white/10">
-                    {[
-                      { ok: googleStatus.canUseDrive, label: 'Google Drive — save meeting notes' },
-                      { ok: googleStatus.canUseGmail, label: 'Gmail — send notes via email' },
-                      { ok: googleStatus.canUseCalendar, label: 'Google Calendar — create events & attach notes' },
-                    ].map((row) => (
-                      <div key={row.label} className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                          <span className={`h-2 w-2 rounded-full ${row.ok ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-white/20'}`} />
-                          {row.label}
-                        </span>
-                        {!row.ok && (
-                          <button onClick={() => handleConnectGoogle('full')} className="text-xs font-semibold text-violet-600 hover:underline dark:text-violet-300">
-                            Enable
+                  <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 dark:border-white/10">
+                    {googleRows.map((row) => (
+                      <div key={row.key}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                            <span className={`h-2 w-2 rounded-full ${row.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-white/20'}`} />
+                            {row.label}
+                          </span>
+                          <button
+                            onClick={() => handleToggleCapability(row)}
+                            disabled={Boolean(pendingCapability)}
+                            className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                              row.enabled
+                                ? 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5'
+                                : 'border-violet-200 text-violet-700 hover:bg-violet-50 dark:border-violet-500/20 dark:text-violet-300 dark:hover:bg-violet-500/10'
+                            }`}
+                          >
+                            {pendingCapability === row.key ? 'Opening Google...' : row.plan.label}
                           </button>
-                        )}
+                        </div>
+                        <p className="mt-0.5 pl-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                          {pendingCapability === row.key ? row.plan.note : row.enabled ? row.blurb : row.manualHint}
+                        </p>
                       </div>
                     ))}
                   </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
-                  <p className="text-sm text-slate-600 dark:text-slate-300">Not connected yet.</p>
-                  <div className="flex gap-2">
-                    <button onClick={() => handleConnectGoogle('basic')} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5">
-                      Basic (profile only)
-                    </button>
-                    <button onClick={() => handleConnectGoogle('full')} className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-violet-700">
-                      Connect Google
-                    </button>
-                  </div>
+                  {googleOn.length < googleRows.length ? (
+                    <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                      Anything still off can be synced by hand: open a meeting to download DOCX or PDF, draft the recap in your own mail app, or grab an .ics file.
+                    </p>
+                  ) : null}
+                  {!googleStatus?.connected ? (
+                    <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row dark:border-white/10">
+                      <button onClick={() => handleConnectGoogle('full')} className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-violet-700">
+                        Turn on everything
+                      </button>
+                      <button onClick={() => handleConnectGoogle('basic')} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5">
+                        Profile only
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>

@@ -215,3 +215,38 @@ export interface Subscription {
   created_at: Date;
   updated_at: Date;
 }
+
+export type AssistantRole = 'user' | 'assistant';
+
+export type AssistantMode = 'ai' | 'search';
+
+export interface AssistantSource {
+  meetingId: string;
+  title: string;
+  kind: 'summary' | 'decision' | 'action' | 'question';
+  quote?: string;
+}
+
+export interface AssistantMessage {
+  id: string;
+  user_id: string;
+  role: AssistantRole;
+  content: string;
+  mode: AssistantMode | null;
+  model: string | null;
+  tokens: number;
+  sources: AssistantSource[] | null;
+  created_at: Date;
+}
+
+export interface MeetingDigest {
+  id: string;
+  title: string;
+  status: Meeting['status'];
+  occurred_at: Date | null;
+  executive_summary: string | null;
+  summary: string | null;
+  decisions: string[];
+  actions: string[];
+  questions: string[];
+}

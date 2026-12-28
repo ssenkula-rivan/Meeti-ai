@@ -11,6 +11,7 @@ import { oauthRouter } from './routes/oauth';
 import { meetingsRouter } from './routes/meetings';
 import { notesRouter } from './routes/notes';
 import { actionItemsRouter } from './routes/action-items';
+import { assistantRouter } from './routes/assistant';
 import { uploadRouter } from './routes/upload';
 import { transcriptsRouter } from './routes/transcripts';
 import { integrationsRouter } from './routes/integrations';
@@ -105,6 +106,7 @@ app.use('/oauth', oauthRouter);
 app.use('/meetings', meetingsRouter);
 app.use('/notes', notesRouter);
 app.use('/action-items', actionItemsRouter);
+app.use('/assistant', assistantRouter);
 app.use(
   '/upload',
   rateLimit({

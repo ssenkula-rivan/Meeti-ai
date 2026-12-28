@@ -105,5 +105,63 @@ describe('UsageService.summary', () => {
     expect(s.plan.slug).toBe('pro');
     expect(s.transcriptionMinutes).toEqual({ limit: 500, used: 120, remaining: 380 });
     expect(s.exports).toEqual({ limit: 50, used: 3, remaining: 47 });
+    expect(s.aiTokens).toEqual({ limit: 100000, used: 120, remaining: 99880 });
+  });
+});
+
+describe('UsageService.assertAssistantTokens', () => {
+  const withTokensUsed = (used: number): Resolver => (t) => {
+    if (/FROM subscriptions/.test(t)) return PRO_ROW;
+    if (/SUM\(amount\)/.test(t)) return { used };
+    return null;
+  };
+
+  it('lets a caller with allowance through and hands back the plan', async () => {
+    const svc = new UsageService(fakeDb(withTokensUsed(999)));
+    const plan = await svc.assertAssistantTokens('u1');
+    expect(plan.slug).toBe('pro');
+  });
+
+  it('stops the request before the model is called once the allowance is gone (402)', async () => {
+    const svc = new UsageService(fakeDb(withTokensUsed(100000)));
+    await expect(svc.assertAssistantTokens('u1')).rejects.toMatchObject({
+      statusCode: 402,
+      message: expect.stringContaining('100k AI tokens'),
+    });
+  });
+
+  it('counts only this users ai_tokens this month', async () => {
+    const db = fakeDb(withTokensUsed(1));
+    await new UsageService(db).assertAssistantTokens('u1');
+    const sum = db.calls.find((call) => /SUM\(amount\)/.test(call.text || ''));
+    expect(sum?.text).toContain("resource_type = $2");
+    expect(sum?.params).toEqual(['u1', 'ai_tokens']);
+  });
+});
+
+describe('UsageService.meterAssistantTurn', () => {
+  it('records the tokens spent and the model that spent them', async () => {
+    const db = fakeDb(() => null);
+    await new UsageService(db).meterAssistantTurn('u1', 1200, 'gpt-4o-mini');
+
+    const insert = db.calls.find((call) => /INSERT INTO usage_records/.test(call.text || ''));
+    expect(insert?.params?.[1]).toBe('ai_tokens');
+    expect(insert?.params?.[2]).toBe(1200);
+    expect(insert?.params?.[3]).toBe('tokens');
+    expect(JSON.parse(String(insert?.params?.[5]))).toEqual({ feature: 'assistant', model: 'gpt-4o-mini' });
+  });
+
+  it('prices the turn against the configured token rate instead of writing a zero cost', async () => {
+    const db = fakeDb(() => null);
+    await new UsageService(db).meterAssistantTurn('u1', 1_000_000, 'gpt-4o');
+
+    const insert = db.calls.find((call) => /INSERT INTO usage_records/.test(call.text || ''));
+    expect(Number(insert?.params?.[4])).toBeCloseTo(config.costs.assistantUsdPerMTokens, 6);
+  });
+
+  it('writes nothing for a turn the model never charged for', async () => {
+    const db = fakeDb(() => null);
+    await new UsageService(db).meterAssistantTurn('u1', 0, null);
+    expect(db.calls.filter((call) => /INSERT INTO usage_records/.test(call.text || ''))).toHaveLength(0);
   });
 });
