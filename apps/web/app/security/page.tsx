@@ -35,7 +35,7 @@ export default function Security() {
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Encryption in transit:</strong> all traffic between your device and our servers uses HTTPS/TLS (certificates issued by Let&apos;s Encrypt).</li>
-            <li><strong>Storage:</strong> the application server runs on Amazon EC2 and your recordings are held in Amazon S3, both with account-level access controls. <em>Encryption of data at rest is not yet enabled</em> &mdash; we state this honestly rather than claim a protection we have not implemented.</li>
+            <li><strong>Storage:</strong> the application server runs on Amazon EC2 and your recordings are held on that server&apos;s attached storage volume rather than a separate object store, so there is not yet an off-box copy of a recording. Both sit behind account-level access controls. <em>Encryption of data at rest is not yet enabled</em> &mdash; we state this honestly rather than claim a protection we have not implemented.</li>
             <li><strong>Passwords:</strong> hashed with bcrypt; we never store plaintext passwords.</li>
             <li><strong>Secrets at rest:</strong> third-party credentials we hold on your behalf (Google and Slack OAuth tokens, webhook and API secrets) are encrypted in the database with AES-256-GCM using an application key. The service refuses to store such a secret if the key is missing rather than writing it in plaintext.</li>
             <li><strong>Transport hardening:</strong> the API is served behind helmet security headers and CORS is restricted to known origins. Authentication and upload endpoints are rate-limited per client.</li>

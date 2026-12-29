@@ -55,7 +55,7 @@ export default function Privacy() {
       <h2 className="text-xl font-semibold pt-4">4. Who we share your data with</h2>
       <ul className="list-disc pl-6 space-y-1">
         <li><strong>OpenAI</strong> &mdash; to transcribe audio (<code>whisper-1</code>) and generate summaries and translations (<code>gpt-4o</code>, falling back to <code>gpt-4o-mini</code>). See our AI Policy.</li>
-        <li><strong>Amazon Web Services (AWS)</strong> &mdash; our hosting provider. The application server, the PostgreSQL database and your audio recordings (Amazon S3) are stored on AWS infrastructure.</li>
+        <li><strong>Amazon Web Services (AWS)</strong> &mdash; our hosting provider. The application server, the PostgreSQL database and your audio recordings run on AWS infrastructure in us-east-1. Recordings are kept on the application server&apos;s own storage volume, so a copy is not held in separate object storage yet.</li>
         <li><strong>Cloudflare</strong> &mdash; delivers the website to your browser through Cloudflare Workers.</li>
         <li><strong>Google</strong> (Drive, Gmail, Calendar) and <strong>Slack</strong> &mdash; only if you connect them and choose to export content.</li>
         <li><strong>Payments:</strong> we do not currently process payments; paid checkout is not active, so no card or payment data is collected.</li>
@@ -97,8 +97,9 @@ export default function Privacy() {
         <li>Access to the app uses signed session tokens (JWT) that expire after 7 days, rather than exposing your credentials.</li>
         <li>
           <strong>Honest limitation:</strong> every HTTPS connection is encrypted in
-          transit, but encryption <em>at rest</em> for the S3 bucket and the PostgreSQL
-          volume is not yet enforced. We are tracking this on our public issue board. No
+          transit, but encryption <em>at rest</em> for the recording volume and the
+          PostgreSQL volume is not yet enforced, and recordings do not yet have an off-box
+          copy. We are tracking this on our public issue board. No
           method of transmission or storage is perfectly secure.
         </li>
       </ul>

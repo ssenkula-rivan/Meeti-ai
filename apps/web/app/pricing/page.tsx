@@ -50,7 +50,7 @@ const plans = [
       '1000 meetings',
       '500 exports',
       'Team collaboration (up to 50 members)',
-      'Admin dashboard, API access & SSO',
+      'Roles, shared workspaces and API access',
       'Priority support',
     ],
   },
