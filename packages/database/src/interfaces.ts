@@ -23,6 +23,7 @@ import {
   AssistantSource,
   MeetingDigest,
   RevokedPrincipal,
+  RevokedToken,
 } from './types';
 import { Organization, OrganizationMember } from './repositories/organizations';
 
@@ -181,6 +182,9 @@ export interface IUserIdentityRepository {
   revokePrincipal(id: string, revokedAt?: Date): Promise<void>;
   listRevokedPrincipals(since: Date): Promise<RevokedPrincipal[]>;
   purgeRevokedPrincipals(before: Date): Promise<number>;
+  revokeToken(tokenId: string, userId: string, expiresAt: Date): Promise<void>;
+  listRevokedTokens(notBefore: Date): Promise<RevokedToken[]>;
+  purgeRevokedTokens(before: Date): Promise<number>;
 }
 
 export interface IVerificationTokenRepository {

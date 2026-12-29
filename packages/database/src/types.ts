@@ -244,6 +244,12 @@ export interface RevokedPrincipal {
   revoked_at: Date;
 }
 
+export interface RevokedToken {
+  token_id: string;
+  user_id: string;
+  expires_at: Date;
+}
+
 export interface MeetingDigest {
   id: string;
   title: string;

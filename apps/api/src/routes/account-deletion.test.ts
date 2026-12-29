@@ -444,6 +444,13 @@ describe('credential held by a deleted account', () => {
         rows.push(...kept);
         return dropped;
       },
+      async revokeToken() {},
+      async listRevokedTokens() {
+        return [];
+      },
+      async purgeRevokedTokens() {
+        return 0;
+      },
     };
     configureRevocation(store);
 

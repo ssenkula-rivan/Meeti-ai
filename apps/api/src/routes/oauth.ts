@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
 import axios from 'axios';
 import {
@@ -18,6 +18,7 @@ import { AppError } from '../middleware/error-handler';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { rateLimit } from '../middleware/rate-limit';
 import jwt from 'jsonwebtoken';
+import { isRevokedCredential, parseCredential } from '../services/session-revocation';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
 
 const router = Router();
@@ -56,8 +57,15 @@ function resolveRequester(req: { headers: Record<string, unknown> }): string | n
   const header = req.headers.authorization;
   if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
   try {
-    const payload = jwt.verify(header.slice(7).trim(), config.jwt.secret) as { userId?: string };
-    return typeof payload.userId === 'string' ? payload.userId : null;
+    const payload = jwt.verify(header.slice(7).trim(), config.jwt.secret) as Record<string, unknown>;
+    const credential = parseCredential({
+      userId: payload.userId,
+      iat: payload.iat,
+      exp: payload.exp,
+      jti: payload.jti,
+    });
+    if (!credential || isRevokedCredential(credential)) return null;
+    return credential.userId;
   } catch {
     return null;
   }
@@ -308,7 +316,7 @@ router.post('/google/callback', googleLimit, async (req, res, next) => {
 
     await userRepo.updateLastActive(user.id);
 
-    const token = jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: '7d' });
+    const token = jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: '7d', jwtid: randomUUID() });
 
     res.json({
       user: {
