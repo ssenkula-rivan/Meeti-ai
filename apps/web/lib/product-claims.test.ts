@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url));
 const apiPlans = readFileSync(fileURLToPath(new URL('../../api/src/config/plans.ts', import.meta.url)), 'utf8');
+const apiAuth = readFileSync(fileURLToPath(new URL('../../api/src/routes/auth.ts', import.meta.url)), 'utf8');
 
 const publicPages = {
   pricing: readFileSync(`${webRoot}app/pricing/page.tsx`, 'utf8'),
@@ -39,6 +40,12 @@ describe('public product claims', () => {
   it('keeps the missing at-rest encryption disclosure', () => {
     expect(publicPages.security).toMatch(/Encryption of data at rest is not yet enabled/);
     expect(publicPages.privacy).toMatch(/at rest[\s\S]{0,120}is not yet enforced/);
+  });
+
+  it('promises a deletion confirmation every account can actually complete', () => {
+    expect(publicPages.privacy).toMatch(/no password/);
+    expect(apiAuth).toMatch(/router\.post\('\/account\/delete-code'/);
+    expect(apiAuth).not.toMatch(/Contact support to delete/);
   });
 
   it('sells only the tiers the api can provision', () => {

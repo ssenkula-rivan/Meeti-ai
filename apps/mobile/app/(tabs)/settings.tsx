@@ -29,6 +29,8 @@ export default function SettingsScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [deleteCode, setDeleteCode] = useState('');
+  const [needsCode, setNeedsCode] = useState<boolean | null>(null);
 
   useEffect(() => {
     loadProfile();
@@ -44,6 +46,12 @@ export default function SettingsScreen() {
       setCountry(res.data.profile.country || '');
       setTimezone(res.data.profile.timezone || 'UTC');
       setOutputLanguage(res.data.profile.output_language || 'en');
+      try {
+        const verification = await authApi.verificationState();
+        setNeedsCode(!verification.data.has_password);
+      } catch {
+        setNeedsCode(null);
+      }
     } catch (err: any) {
       console.warn('Failed to load profile:', err?.message || err);
     } finally {
@@ -87,8 +95,22 @@ export default function SettingsScreen() {
     ]);
   };
 
+  const handleSendDeleteCode = async () => {
+    try {
+      const res = await authApi.requestDeleteCode();
+      Alert.alert('Code sent', `Enter the code we sent to ${res.data.destination}. It expires in 10 minutes.`);
+    } catch (err: any) {
+      Alert.alert('Could not send a code', err?.response?.data?.error || 'Please try again in a minute.');
+    }
+  };
+
   const handleDeleteAccount = () => {
-    if (!deletePassword) {
+    if (needsCode) {
+      if (deleteCode.replace(/\D/g, '').length !== 6) {
+        Alert.alert('Code required', 'Request a code by email and enter the six digits it carries.');
+        return;
+      }
+    } else if (!deletePassword) {
       Alert.alert('Password required', 'Enter your password to delete your account.');
       return;
     }
@@ -102,7 +124,7 @@ export default function SettingsScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await authApi.deleteAccount(deletePassword);
+              await authApi.deleteAccount(needsCode ? { code: deleteCode } : { password: deletePassword });
               await AsyncStorage.removeItem('auth_token');
               router.replace('/login');
             } catch (err: any) {
@@ -259,18 +281,40 @@ export default function SettingsScreen() {
         <Text style={styles.sublabel}>
           Permanently remove your account and all data. This cannot be undone.
         </Text>
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>Confirm your password</Text>
-          <TextInput
-            style={styles.input}
-            value={deletePassword}
-            onChangeText={setDeletePassword}
-            placeholder="Your current password"
-            placeholderTextColor={colors.textMuted}
-            secureTextEntry
-            autoCapitalize="none"
-          />
-        </View>
+        {needsCode ? (
+          <>
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Confirmation code</Text>
+              <TextInput
+                style={styles.input}
+                value={deleteCode}
+                onChangeText={(text) => setDeleteCode(text.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6-digit code"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="number-pad"
+                autoComplete="one-time-code"
+                textContentType="oneTimeCode"
+              />
+            </View>
+            <TouchableOpacity style={styles.codeButton} onPress={handleSendDeleteCode}>
+              <Ionicons name="mail-outline" size={18} color={colors.primary} />
+              <Text style={styles.codeButtonText}>Email me a code</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Confirm your password</Text>
+            <TextInput
+              style={styles.input}
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              placeholder="Your current password"
+              placeholderTextColor={colors.textMuted}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+          </View>
+        )}
         <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
           <Ionicons name="trash-outline" size={18} color="#ffffff" />
           <Text style={styles.deleteButtonText}>Delete my account</Text>
@@ -400,4 +444,16 @@ const createStyles = (c: Colors) =>
       gap: 6,
     },
     deleteButtonText: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
+    codeButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: 12,
+      paddingVertical: 12,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    codeButtonText: { color: c.primary, fontSize: 14, fontWeight: '600' },
   });

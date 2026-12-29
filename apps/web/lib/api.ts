@@ -73,6 +73,7 @@ export interface VerificationState {
   email: string;
   email_masked: string;
   email_verified: boolean;
+  has_password: boolean;
   phone: string | null;
   phone_masked: string | null;
   phone_verified: boolean;
@@ -250,8 +251,10 @@ export const authApi = {
 
   logout: () => api.post('/auth/logout'),
 
-  deleteAccount: (password: string) =>
-    api.delete<{ success: boolean; message: string }>('/auth/account', { data: { password } }),
+  requestDeleteCode: () => api.post<CodeIssueResponse>('/auth/account/delete-code', {}),
+
+  deleteAccount: (credentials: { password?: string; code?: string }) =>
+    api.delete<{ success: boolean; message: string }>('/auth/account', { data: credentials }),
 };
 
 export type GoogleCapability = 'drive' | 'gmail' | 'calendar';

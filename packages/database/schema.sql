@@ -57,7 +57,7 @@ CREATE INDEX idx_oauth_states_live ON oauth_states(expires_at) WHERE consumed_at
 CREATE TABLE verification_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  purpose VARCHAR(24) NOT NULL CHECK (purpose IN ('email', 'phone', 'password_reset')),
+  purpose VARCHAR(24) NOT NULL CHECK (purpose IN ('email', 'phone', 'password_reset', 'deletion')),
   token_hash VARCHAR(64) NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
