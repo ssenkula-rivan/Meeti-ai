@@ -178,8 +178,8 @@ export function timeLabel(at: number, locale?: string): string {
   return date.toLocaleTimeString(locale || undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
-export function modeLabel(mode: 'ai' | 'search' | null): string {
-  if (mode === 'search') return 'from your meeting notes';
+export function modeLabel(mode: 'ai' | 'search' | null, sourceCount?: number): string {
+  if (mode === 'search') return sourceCount ? 'from your meeting notes' : '';
   if (mode === 'ai') return 'AI answer';
   return '';
 }

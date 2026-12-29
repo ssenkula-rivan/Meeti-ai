@@ -227,10 +227,19 @@ describe('timeLabel', () => {
 });
 
 describe('modeLabel', () => {
-  it('says where the answer came from', () => {
-    expect(modeLabel('search')).toBe('from your meeting notes');
-    expect(modeLabel('ai')).toBe('AI answer');
-    expect(modeLabel(null)).toBe('');
+  it('names the notes only when the answer cites them', () => {
+    expect(modeLabel('search', 2)).toBe('from your meeting notes');
+    expect(modeLabel('search', 0)).toBe('');
+    expect(modeLabel('search')).toBe('');
+  });
+
+  it('labels a generated answer whatever the citation count', () => {
+    expect(modeLabel('ai', 0)).toBe('AI answer');
+    expect(modeLabel('ai', 3)).toBe('AI answer');
+  });
+
+  it('stays silent when the server reported no mode', () => {
+    expect(modeLabel(null, 4)).toBe('');
   });
 });
 
