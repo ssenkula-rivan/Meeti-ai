@@ -1,5 +1,5 @@
 import { Queryable, IUserRepository } from '../interfaces';
-import { User, Profile, RevokedPrincipal } from '../types';
+import { User, Profile, RevokedPrincipal, RevokedToken } from '../types';
 
 export class UserRepository implements IUserRepository {
   constructor(private db: Queryable) {}
@@ -83,8 +83,31 @@ export class UserRepository implements IUserRepository {
     return rows.length;
   }
 
+  async revokeToken(tokenId: string, userId: string, expiresAt: Date): Promise<void> {
+    await this.db.query(
+      `INSERT INTO revoked_tokens (token_id, user_id, expires_at) VALUES ($1, $2, $3)
+       ON CONFLICT (token_id) DO NOTHING`,
+      [tokenId, userId, expiresAt]
+    );
+  }
+
+  async listRevokedTokens(notBefore: Date): Promise<RevokedToken[]> {
+    return this.db.query<RevokedToken>(
+      'SELECT token_id, user_id, expires_at FROM revoked_tokens WHERE expires_at >= $1 ORDER BY expires_at',
+      [notBefore]
+    );
+  }
+
+  async purgeRevokedTokens(before: Date): Promise<number> {
+    const rows = await this.db.query('DELETE FROM revoked_tokens WHERE expires_at < $1 RETURNING token_id', [
+      before,
+    ]);
+    return rows.length;
+  }
+
   async delete(id: string): Promise<void> {
     await this.revokePrincipal(id);
+    await this.db.query('DELETE FROM revoked_tokens WHERE user_id = $1', [id]);
     await this.db.query('DELETE FROM users WHERE id = $1', [id]);
   }
 

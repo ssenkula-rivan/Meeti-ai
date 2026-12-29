@@ -2,10 +2,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   RevocationStore,
   configureRevocation,
+  deadCredentialCount,
+  isRevokedCredential,
   isRevokedPrincipal,
+  parseCredential,
   refreshRevocations,
   resetRevocation,
   revokedPrincipalCount,
+  revokeCredential,
   revokePrincipal,
   startRevocationSweep,
   stopRevocationSweep,
@@ -16,9 +20,27 @@ const DAY = 86_400_000;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 type Row = { user_id: string; revoked_at: Date };
+type TokenRow = { token_id: string; user_id: string; expires_at: Date };
 
-function fakeStore(rows: Row[] = []) {
-  const calls = { revoke: [] as [string, Date][], list: [] as Date[], purge: [] as Date[] };
+const noTokens = {
+  async revokeToken() {},
+  async listRevokedTokens(): Promise<TokenRow[]> {
+    return [];
+  },
+  async purgeRevokedTokens() {
+    return 0;
+  },
+};
+
+function fakeStore(rows: Row[] = [], tokenRows: TokenRow[] = []) {
+  const calls = {
+    revoke: [] as [string, Date][],
+    list: [] as Date[],
+    purge: [] as Date[],
+    revokeToken: [] as [string, string, Date][],
+    listTokens: [] as Date[],
+    purgeTokens: [] as Date[],
+  };
   const store: RevocationStore = {
     async revokePrincipal(id: string, at: Date) {
       calls.revoke.push([id, at]);
@@ -44,8 +66,27 @@ function fakeStore(rows: Row[] = []) {
       }
       return dropped;
     },
+    async revokeToken(tokenId: string, userId: string, expiresAt: Date) {
+      calls.revokeToken.push([tokenId, userId, expiresAt]);
+      if (!tokenRows.some((r) => r.token_id === tokenId)) tokenRows.push({ token_id: tokenId, user_id: userId, expires_at: expiresAt });
+    },
+    async listRevokedTokens(notBefore: Date) {
+      calls.listTokens.push(notBefore);
+      return tokenRows.filter((r) => new Date(r.expires_at) >= notBefore);
+    },
+    async purgeRevokedTokens(before: Date) {
+      calls.purgeTokens.push(before);
+      let dropped = 0;
+      for (let i = tokenRows.length - 1; i >= 0; i -= 1) {
+        if (new Date(tokenRows[i].expires_at) < before) {
+          tokenRows.splice(i, 1);
+          dropped += 1;
+        }
+      }
+      return dropped;
+    },
   };
-  return { store, calls, rows };
+  return { store, calls, rows, tokenRows };
 }
 
 let spy: ReturnType<typeof vi.spyOn>;
@@ -116,9 +157,11 @@ describe('revokePrincipal', () => {
       async purgeRevokedPrincipals() {
         return 0;
       },
+      ...noTokens,
     });
 
-    await expect(revokePrincipal('user-6')).resolves.toBeUndefined();
+    await expect(revokePrincipal('user-6')).resolves.toBe(false);
+    expect(isRevokedPrincipal('user-6', nowSeconds() - 3_600)).toBe(true);
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('session_revocation'));
   });
 });
@@ -149,6 +192,7 @@ describe('refreshRevocations', () => {
       async purgeRevokedPrincipals() {
         return 0;
       },
+      ...noTokens,
     });
 
     await revokePrincipal('user-8', later);
@@ -166,6 +210,7 @@ describe('refreshRevocations', () => {
       async purgeRevokedPrincipals() {
         return 0;
       },
+      ...noTokens,
     });
 
     await revokePrincipal('user-9', new Date(Date.now() - TOKEN_LIFETIME_MS - 2 * DAY));
@@ -184,6 +229,7 @@ describe('refreshRevocations', () => {
       async purgeRevokedPrincipals() {
         return 0;
       },
+      ...noTokens,
     });
 
     await expect(refreshRevocations()).rejects.toThrow(/too many connections/);
@@ -218,9 +264,177 @@ describe('startRevocationSweep', () => {
       async purgeRevokedPrincipals() {
         throw new Error('database is starting up');
       },
+      ...noTokens,
     });
 
     await expect(startRevocationSweep(1_000)).resolves.toBe(0);
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('session_revocation'));
+  });
+});
+
+describe('parseCredential', () => {
+  it('reads the identity and the credential id out of verified claims', () => {
+    expect(parseCredential({ userId: 'u-1', iat: 500, exp: 900, jti: 'tok-1' })).toEqual({
+      userId: 'u-1',
+      issuedAt: 500,
+      expiresAt: 900,
+      tokenId: 'tok-1',
+    });
+  });
+
+  it('refuses to build a credential with nobody behind it', () => {
+    expect(parseCredential({ iat: 500 })).toBeNull();
+    expect(parseCredential({ userId: '' })).toBeNull();
+    expect(parseCredential({ userId: 7 })).toBeNull();
+  });
+
+  it('treats an empty credential id as no id at all', () => {
+    expect(parseCredential({ userId: 'u-1', jti: '' })).toMatchObject({ tokenId: undefined });
+  });
+
+  it('drops a claim that is not a number instead of trusting it', () => {
+    expect(parseCredential({ userId: 'u-1', iat: '500', exp: null, jti: 'tok-1' })).toEqual({
+      userId: 'u-1',
+      issuedAt: undefined,
+      expiresAt: undefined,
+      tokenId: 'tok-1',
+    });
+  });
+});
+
+describe('revokeCredential', () => {
+  it('stores the credential until the instant it was going to die anyway', async () => {
+    const { store, calls, tokenRows } = fakeStore();
+    configureRevocation(store);
+    const expires = nowSeconds() + 600;
+
+    expect(await revokeCredential({ userId: 'u-2', tokenId: 'tok-2', expiresAt: expires })).toBe(true);
+
+    expect(calls.revokeToken).toHaveLength(1);
+    expect(calls.revokeToken[0][0]).toBe('tok-2');
+    expect(calls.revokeToken[0][1]).toBe('u-2');
+    expect(new Date(calls.revokeToken[0][2]).getTime()).toBe(expires * 1000);
+    expect(tokenRows).toHaveLength(1);
+  });
+
+  it('closes the whole account when the credential predates token ids', async () => {
+    const { store, calls, tokenRows } = fakeStore();
+    configureRevocation(store);
+
+    expect(await revokeCredential({ userId: 'u-3', issuedAt: nowSeconds() - 60 })).toBe(true);
+
+    expect(calls.revokeToken).toHaveLength(0);
+    expect(tokenRows).toHaveLength(0);
+    expect(calls.revoke.map((r) => r[0])).toEqual(['u-3']);
+    expect(isRevokedCredential({ userId: 'u-3' })).toBe(true);
+  });
+
+  it('gives a credential with no expiry the full lifetime of a sign-in', async () => {
+    const { store, calls } = fakeStore();
+    configureRevocation(store);
+
+    await revokeCredential({ userId: 'u-4', tokenId: 'tok-4' });
+
+    const stored = calls.revokeToken[0][2].getTime() - Date.now();
+    expect(stored).toBeGreaterThan(TOKEN_LIFETIME_MS - 5_000);
+  });
+
+  it('says so when nothing could be stored, instead of letting the route lie', async () => {
+    expect(await revokeCredential({ userId: 'u-5', tokenId: 'tok-5', expiresAt: nowSeconds() + 600 })).toBe(false);
+    expect(isRevokedCredential({ userId: 'u-5', tokenId: 'tok-5' })).toBe(true);
+  });
+
+  it('reports a failed write and still blocks the credential in this process', async () => {
+    configureRevocation({
+      ...noTokens,
+      async revokePrincipal() {},
+      async listRevokedPrincipals() {
+        return [];
+      },
+      async purgeRevokedPrincipals() {
+        return 0;
+      },
+      async revokeToken() {
+        throw new Error('connection reset by peer');
+      },
+    });
+
+    expect(await revokeCredential({ userId: 'u-6', tokenId: 'tok-6', expiresAt: nowSeconds() + 600 })).toBe(false);
+    expect(isRevokedCredential({ userId: 'u-6', tokenId: 'tok-6' })).toBe(true);
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('persist_credential'));
+  });
+});
+
+describe('isRevokedCredential', () => {
+  it('refuses only the credential that was signed out', async () => {
+    await revokeCredential({ userId: 'u-7', tokenId: 'tok-7', expiresAt: nowSeconds() + 600 });
+
+    expect(isRevokedCredential({ userId: 'u-7', tokenId: 'tok-7' })).toBe(true);
+    expect(isRevokedCredential({ userId: 'u-7', tokenId: 'tok-8' })).toBe(false);
+  });
+
+  it('stops refusing once the credential could no longer authenticate anyway', async () => {
+    await revokeCredential({ userId: 'u-8', tokenId: 'tok-9', expiresAt: nowSeconds() - 10 });
+
+    expect(isRevokedCredential({ userId: 'u-8', tokenId: 'tok-9' })).toBe(false);
+  });
+
+  it('still honours the account cutoff for a credential without an id', async () => {
+    await revokePrincipal('u-9');
+
+    expect(isRevokedCredential({ userId: 'u-9', issuedAt: nowSeconds() - 3_600 })).toBe(true);
+    expect(isRevokedCredential({ userId: 'u-9', issuedAt: nowSeconds() + 60 })).toBe(false);
+  });
+});
+
+describe('credential cache against the store', () => {
+  it('rebuilds the signed-out list after a restart', async () => {
+    const { store } = fakeStore([], []);
+    configureRevocation(store);
+    await revokeCredential({ userId: 'u-10', tokenId: 'tok-10', expiresAt: nowSeconds() + 600 });
+
+    resetRevocation();
+    configureRevocation(store);
+    await refreshRevocations();
+
+    expect(deadCredentialCount()).toBe(1);
+    expect(isRevokedCredential({ userId: 'u-10', tokenId: 'tok-10' })).toBe(true);
+  });
+
+  it('asks the store only for credentials that are still alive', async () => {
+    const expired: TokenRow = { token_id: 'tok-11', user_id: 'u-11', expires_at: new Date(Date.now() - 1000) };
+    const alive: TokenRow = { token_id: 'tok-12', user_id: 'u-12', expires_at: new Date(Date.now() + 60_000) };
+    const { store, calls } = fakeStore([], [expired, alive]);
+    configureRevocation(store);
+
+    await refreshRevocations();
+
+    expect(calls.listTokens[0].getTime()).toBeLessThanOrEqual(Date.now());
+    expect(deadCredentialCount()).toBe(1);
+    expect(isRevokedCredential({ userId: 'u-12', tokenId: 'tok-12' })).toBe(true);
+    expect(isRevokedCredential({ userId: 'u-11', tokenId: 'tok-11' })).toBe(false);
+  });
+
+  it('trims credential rows that can no longer authenticate', async () => {
+    const stale: TokenRow = { token_id: 'tok-13', user_id: 'u-13', expires_at: new Date(Date.now() - 1000) };
+    const fresh: TokenRow = { token_id: 'tok-14', user_id: 'u-14', expires_at: new Date(Date.now() + DAY) };
+    const { store, calls, tokenRows } = fakeStore([], [stale, fresh]);
+    configureRevocation(store);
+
+    await startRevocationSweep(1_000);
+
+    expect(calls.purgeTokens).toHaveLength(1);
+    expect(tokenRows.map((r) => r.token_id)).toEqual(['tok-14']);
+  });
+
+  it('cannot be revived by a second refresh that no longer returns the row', async () => {
+    const { store, tokenRows } = fakeStore();
+    configureRevocation(store);
+    await revokeCredential({ userId: 'u-15', tokenId: 'tok-15', expiresAt: nowSeconds() + 600 });
+
+    tokenRows.length = 0;
+    await refreshRevocations();
+
+    expect(isRevokedCredential({ userId: 'u-15', tokenId: 'tok-15' })).toBe(true);
   });
 });

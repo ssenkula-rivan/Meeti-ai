@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { authenticate, AuthRequest } from './auth';
 import { config } from '../config';
 import { AppError } from './error-handler';
-import { resetRevocation, revokePrincipal } from '../services/session-revocation';
+import { resetRevocation, revokeCredential, revokePrincipal } from '../services/session-revocation';
 
 function run(header?: string) {
   const req = { headers: header ? { authorization: header } : {} } as unknown as AuthRequest;
@@ -81,5 +81,41 @@ describe('authenticate', () => {
     const token = jwt.sign({ userId: 'user-tie' }, config.jwt.secret, { expiresIn: '7d' });
 
     expect(captureThrow(() => run(`Bearer ${token}`)).statusCode).toBe(401);
+  });
+
+  it('refuses a token whose credential was signed out', async () => {
+    const token = jwt.sign({ userId: 'user-out' }, config.jwt.secret, { expiresIn: '7d', jwtid: 'tok-out' });
+    await revokeCredential({ userId: 'user-out', tokenId: 'tok-out', expiresAt: Math.floor(Date.now() / 1000) + 600 });
+
+    const err = captureThrow(() => run(`Bearer ${token}`));
+    expect(err.statusCode).toBe(401);
+    expect(err.message).toMatch(/session has ended/);
+  });
+
+  it('accepts another credential of an account that signed out elsewhere', async () => {
+    await revokeCredential({ userId: 'user-multi', tokenId: 'tok-dead', expiresAt: Math.floor(Date.now() / 1000) + 600 });
+    const token = jwt.sign({ userId: 'user-multi' }, config.jwt.secret, { expiresIn: '7d', jwtid: 'tok-alive' });
+
+    const { req, next } = run(`Bearer ${token}`);
+    expect(req.userId).toBe('user-multi');
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a token that is correctly signed but carries no identity', () => {
+    const token = jwt.sign({ role: 'admin' }, config.jwt.secret, { expiresIn: '7d' });
+
+    expect(captureThrow(() => run(`Bearer ${token}`)).statusCode).toBe(401);
+  });
+
+  it('hands the route the verified credential so it can end exactly that one', () => {
+    const token = jwt.sign({ userId: 'user-claims' }, config.jwt.secret, { expiresIn: '7d', jwtid: 'tok-claims' });
+
+    const { req } = run(`Bearer ${token}`);
+    if (!req.credential) throw new Error('authenticate did not attach the credential');
+
+    expect(req.credential.userId).toBe('user-claims');
+    expect(req.credential.tokenId).toBe('tok-claims');
+    expect(typeof req.credential.issuedAt).toBe('number');
+    expect(req.credential.expiresAt ?? 0).toBeGreaterThan(req.credential.issuedAt ?? 0);
   });
 });

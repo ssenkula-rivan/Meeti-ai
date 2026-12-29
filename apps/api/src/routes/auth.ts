@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import {
   Database,
@@ -19,7 +20,7 @@ import { emailService } from '../services/email';
 import { smsService } from '../services/sms';
 import { sendCodeEmail, sendCodeSms, sendResetEmail } from '../services/auth-messages';
 import { flagEnabled } from '../services/feature-flags';
-import { revokePrincipal } from '../services/session-revocation';
+import { revokeCredential, revokePrincipal } from '../services/session-revocation';
 import {
   CODE_LENGTH,
   RESEND_COOLDOWN_MS,
@@ -155,7 +156,7 @@ router.post('/register', async (req, res, next) => {
       time_format: '24h',
     });
 
-    const token = jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: '7d' });
+    const token = jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: '7d', jwtid: randomUUID() });
 
     const delivery = { email: emailService.isConfigured(), sms: smsService.isConfigured() };
     let devCode: string | undefined;
@@ -208,7 +209,7 @@ router.post('/login', async (req, res, next) => {
 
     await userRepo.updateLastActive(user.id);
 
-    const token = jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: '7d' });
+    const token = jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: '7d', jwtid: randomUUID() });
 
     res.json({
       user: {
@@ -559,7 +560,14 @@ router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
 
 router.post('/logout', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    res.json({ message: 'Logged out successfully' });
+    if (!req.credential) throw new AppError(401, 'Authentication required');
+
+    const recorded = await revokeCredential(req.credential);
+    if (!recorded) {
+      throw new AppError(503, 'We could not end your session. Please try again.');
+    }
+
+    res.json({ message: 'Your session has ended.' });
   } catch (error) {
     next(error);
   }

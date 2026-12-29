@@ -118,6 +118,7 @@ describe('UserRepository - revoked principals', () => {
 
     expect(db.calls.map((c) => c.text)).toEqual([
       expect.stringMatching(/INSERT INTO revoked_principals/),
+      expect.stringMatching(/^DELETE FROM revoked_tokens WHERE user_id = \$1/),
       expect.stringMatching(/^DELETE FROM users WHERE id = \$1/),
     ]);
   });
@@ -140,5 +141,51 @@ describe('UserRepository - revoked principals', () => {
     expect(db.calls[0].text).toMatch(/DELETE FROM revoked_principals WHERE revoked_at < \$1 RETURNING/);
     expect(db.calls[0].params).toEqual([before]);
     expect(count).toBe(2);
+  });
+});
+
+describe('credential closure storage', () => {
+  it('revokeToken stores one row per credential and never rewrites a longer sentence', async () => {
+    const db = makeDb([]);
+    const expires = new Date('2027-01-01T00:00:00.000Z');
+    await new UserRepository(db).revokeToken('tok-A', 'user-A', expires);
+
+    expect(db.calls).toHaveLength(1);
+    expect(db.calls[0].text).toMatch(/INSERT INTO revoked_tokens \(token_id, user_id, expires_at\)/);
+    expect(db.calls[0].text).toMatch(/ON CONFLICT \(token_id\) DO NOTHING/);
+    expect(db.calls[0].text).not.toMatch(/DO UPDATE/);
+    expect(db.calls[0].params).toEqual(['tok-A', 'user-A', expires]);
+  });
+
+  it('listRevokedTokens reads only credentials that have not expired yet', async () => {
+    const notBefore = new Date('2026-12-22T00:00:00.000Z');
+    const db = makeDb([{ token_id: 'tok-A', user_id: 'user-A', expires_at: notBefore }]);
+    const rows = await new UserRepository(db).listRevokedTokens(notBefore);
+
+    expect(db.calls[0].text).toMatch(/FROM revoked_tokens WHERE expires_at >= \$1/);
+    expect(db.calls[0].text).toMatch(/ORDER BY expires_at/);
+    expect(db.calls[0].params).toEqual([notBefore]);
+    expect(rows).toEqual([{ token_id: 'tok-A', user_id: 'user-A', expires_at: notBefore }]);
+  });
+
+  it('purgeRevokedTokens drops the rows that can no longer authenticate', async () => {
+    const db = makeDb([{ token_id: 'tok-A' }]);
+    const before = new Date('2026-01-01T00:00:00.000Z');
+    const count = await new UserRepository(db).purgeRevokedTokens(before);
+
+    expect(db.calls[0].text).toMatch(/DELETE FROM revoked_tokens WHERE expires_at < \$1 RETURNING token_id/);
+    expect(db.calls[0].params).toEqual([before]);
+    expect(count).toBe(1);
+  });
+
+  it('delete sweeps the closed credentials of the account it is erasing', async () => {
+    const db = makeDb([]);
+    await new UserRepository(db).delete('user-A');
+
+    const sweep = db.calls.find((c) => /DELETE FROM revoked_tokens WHERE user_id = \$1/.test(c.text));
+    expect(sweep?.params).toEqual(['user-A']);
+    expect(db.calls.findIndex((c) => /DELETE FROM revoked_tokens/.test(c.text))).toBeLessThan(
+      db.calls.findIndex((c) => /DELETE FROM users/.test(c.text))
+    );
   });
 });
