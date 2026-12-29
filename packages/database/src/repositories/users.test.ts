@@ -88,3 +88,57 @@ describe('UserRepository - profile photo persistence', () => {
     expect(db.calls[0].params).toEqual(['user-A']);
   });
 });
+
+describe('UserRepository - revoked principals', () => {
+  it('revokePrincipal upserts one tombstone per account and never lowers the cutoff', async () => {
+    const db = makeDb([]);
+    const at = new Date('2026-12-29T10:00:00.000Z');
+    await new UserRepository(db).revokePrincipal('user-A', at);
+
+    expect(db.calls).toHaveLength(1);
+    expect(db.calls[0].text).toMatch(/INSERT INTO revoked_principals \(user_id, revoked_at\)/);
+    expect(db.calls[0].text).toMatch(/ON CONFLICT \(user_id\) DO UPDATE/);
+    expect(db.calls[0].text).toMatch(/GREATEST\(revoked_principals\.revoked_at, EXCLUDED\.revoked_at\)/);
+    expect(db.calls[0].params).toEqual(['user-A', at]);
+  });
+
+  it('revokePrincipal stamps the present moment when the caller does not choose one', async () => {
+    const db = makeDb([]);
+    const before = Date.now();
+    await new UserRepository(db).revokePrincipal('user-A');
+
+    const stamped = new Date(db.calls[0].params[1]).getTime();
+    expect(stamped).toBeGreaterThanOrEqual(before);
+    expect(stamped).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('delete writes the tombstone before removing the row so a crash cannot leave a live credential', async () => {
+    const db = makeDb([]);
+    await new UserRepository(db).delete('user-A');
+
+    expect(db.calls.map((c) => c.text)).toEqual([
+      expect.stringMatching(/INSERT INTO revoked_principals/),
+      expect.stringMatching(/^DELETE FROM users WHERE id = \$1/),
+    ]);
+  });
+
+  it('listRevokedPrincipals reads only tombstones inside the credential lifetime', async () => {
+    const since = new Date('2026-12-22T00:00:00.000Z');
+    const db = makeDb([{ user_id: 'user-A', revoked_at: since }]);
+    const rows = await new UserRepository(db).listRevokedPrincipals(since);
+
+    expect(db.calls[0].text).toMatch(/FROM revoked_principals WHERE revoked_at >= \$1/);
+    expect(db.calls[0].params).toEqual([since]);
+    expect(rows).toEqual([{ user_id: 'user-A', revoked_at: since }]);
+  });
+
+  it('purgeRevokedPrincipals reports how many tombstones it dropped', async () => {
+    const db = makeDb([{ user_id: 'user-A' }, { user_id: 'user-B' }]);
+    const before = new Date('2026-01-01T00:00:00.000Z');
+    const count = await new UserRepository(db).purgeRevokedPrincipals(before);
+
+    expect(db.calls[0].text).toMatch(/DELETE FROM revoked_principals WHERE revoked_at < \$1 RETURNING/);
+    expect(db.calls[0].params).toEqual([before]);
+    expect(count).toBe(2);
+  });
+});

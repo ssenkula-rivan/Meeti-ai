@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { authenticate, AuthRequest } from './auth';
 import { config } from '../config';
 import { AppError } from './error-handler';
+import { resetRevocation, revokePrincipal } from '../services/session-revocation';
 
 function run(header?: string) {
   const req = { headers: header ? { authorization: header } : {} } as unknown as AuthRequest;
@@ -21,6 +22,10 @@ function captureThrow(fn: () => void): AppError {
 }
 
 describe('authenticate', () => {
+  beforeEach(() => {
+    resetRevocation();
+  });
+
   it('throws 401 when there is no Authorization header', () => {
     const err = captureThrow(() => run());
     expect(err).toBeInstanceOf(AppError);
@@ -51,5 +56,30 @@ describe('authenticate', () => {
     const token = jwt.sign({ userId: 'user-1' }, config.jwt.secret, { expiresIn: '-1s' });
     const err = captureThrow(() => run(`Bearer ${token}`));
     expect(err.statusCode).toBe(401);
+  });
+
+  it('throws 401 for a token that is still correctly signed but belongs to a closed account', async () => {
+    const token = jwt.sign({ userId: 'user-deleted' }, config.jwt.secret, { expiresIn: '7d' });
+    await revokePrincipal('user-deleted');
+
+    const err = captureThrow(() => run(`Bearer ${token}`));
+    expect(err.statusCode).toBe(401);
+    expect(err.message).toMatch(/session has ended/);
+  });
+
+  it('still accepts a token minted after the principal was last revoked', async () => {
+    await revokePrincipal('user-back', new Date(Date.now() - 5 * 60_000));
+    const token = jwt.sign({ userId: 'user-back' }, config.jwt.secret, { expiresIn: '7d' });
+    const { req, next } = run(`Bearer ${token}`);
+
+    expect(req.userId).toBe('user-back');
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a token minted in the same second as the closure rather than assuming it is newer', async () => {
+    await revokePrincipal('user-tie');
+    const token = jwt.sign({ userId: 'user-tie' }, config.jwt.secret, { expiresIn: '7d' });
+
+    expect(captureThrow(() => run(`Bearer ${token}`)).statusCode).toBe(401);
   });
 });

@@ -239,6 +239,11 @@ export interface AssistantMessage {
   created_at: Date;
 }
 
+export interface RevokedPrincipal {
+  user_id: string;
+  revoked_at: Date;
+}
+
 export interface MeetingDigest {
   id: string;
   title: string;

@@ -22,6 +22,7 @@ import {
   AssistantMode,
   AssistantSource,
   MeetingDigest,
+  RevokedPrincipal,
 } from './types';
 import { Organization, OrganizationMember } from './repositories/organizations';
 
@@ -177,6 +178,9 @@ export interface IUserIdentityRepository {
   setEmailVerified(id: string, verified: boolean): Promise<void>;
   setPhoneVerified(id: string, verified: boolean): Promise<void>;
   setPasswordHash(id: string, passwordHash: string): Promise<void>;
+  revokePrincipal(id: string, revokedAt?: Date): Promise<void>;
+  listRevokedPrincipals(since: Date): Promise<RevokedPrincipal[]>;
+  purgeRevokedPrincipals(before: Date): Promise<number>;
 }
 
 export interface IVerificationTokenRepository {

@@ -27,11 +27,18 @@ import { foldersRouter } from './routes/folders';
 import { tagsRouter } from './routes/tags';
 import { publicApiRouter } from './routes/public-api';
 import { zoomRouter } from './routes/zoom';
+import {
+  configureRevocationFromDatabase,
+  startRevocationSweep,
+} from './services/session-revocation';
 import { buildInfo, capabilities } from './lib/build-info';
 
 const rateLimitStore = configureFromRedis();
 
 const readinessDb = new Database(config.database);
+
+configureRevocationFromDatabase(readinessDb);
+void startRevocationSweep();
 
 const app = express();
 

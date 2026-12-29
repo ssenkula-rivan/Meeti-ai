@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
+import {
+  RevocationStore,
+  configureRevocation,
+  isRevokedPrincipal,
+  refreshRevocations,
+  resetRevocation,
+} from '../services/session-revocation';
 
 const h = vi.hoisted(() => {
   process.env.BCRYPT_ROUNDS = '4';
@@ -233,6 +240,7 @@ beforeEach(() => {
   state.mail = true;
   state.mailFails = false;
   state.seq = 0;
+  resetRevocation();
   delete process.env.FEATURE_AUTH_DEV_ECHO;
 });
 
@@ -394,6 +402,63 @@ describe('DELETE /auth/account', () => {
     expect(res.body.field).toBe('code');
     expect(state.purged).toHaveLength(0);
     expect(deletionRows()).toHaveLength(0);
+  });
+});
+
+describe('credential held by a deleted account', () => {
+  it('refuses the seven-day token once the account is gone', async () => {
+    const session = await seedPasswordless('phantom@studio.design');
+    const code = await issueCode(session);
+
+    expect((await call('DELETE', '/auth/account', { code }, session.token)).status).toBe(200);
+
+    const me = await call('GET', '/auth/me', undefined, session.token);
+    expect(me.status).toBe(401);
+  });
+
+  it('refuses every protected route, not just the one that reports the account', async () => {
+    const session = await seedPasswordless('echo@studio.design');
+    const code = await issueCode(session);
+    await call('DELETE', '/auth/account', { code }, session.token);
+
+    const state = await call('GET', '/auth/verification', undefined, session.token);
+    expect(state.status).toBe(401);
+
+    const codeAgain = await call('POST', '/auth/account/delete-code', {}, session.token);
+    expect(codeAgain.status).toBe(401);
+  });
+
+  it('keeps the credential dead across a restart because the cutoff is stored', async () => {
+    const rows: { user_id: string; revoked_at: Date }[] = [];
+    const store: RevocationStore = {
+      async revokePrincipal(id, at) {
+        rows.push({ user_id: id, revoked_at: at });
+      },
+      async listRevokedPrincipals(since) {
+        return rows.filter((r) => r.revoked_at >= since);
+      },
+      async purgeRevokedPrincipals(before) {
+        const kept = rows.filter((r) => r.revoked_at >= before);
+        const dropped = rows.length - kept.length;
+        rows.length = 0;
+        rows.push(...kept);
+        return dropped;
+      },
+    };
+    configureRevocation(store);
+
+    const session = await seedPasswordless('afterlife@studio.design');
+    const minted = Math.floor(Date.now() / 1000) - 3_600;
+    const code = await issueCode(session);
+    const res = await call('DELETE', '/auth/account', { code }, session.token);
+
+    expect(res.status).toBe(200);
+    expect(rows.map((r) => r.user_id)).toEqual([session.user.id]);
+
+    resetRevocation();
+    configureRevocation(store);
+    expect(await refreshRevocations()).toBe(1);
+    expect(isRevokedPrincipal(session.user.id, minted)).toBe(true);
   });
 });
 

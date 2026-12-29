@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
+import { resetRevocation } from '../services/session-revocation';
 
 const h = vi.hoisted(() => {
   process.env.BCRYPT_ROUNDS = '4';
@@ -222,6 +223,7 @@ beforeEach(() => {
   state.sms = false;
   state.mailFails = false;
   state.seq = 0;
+  resetRevocation();
   delete process.env.FEATURE_AUTH_DEV_ECHO;
 });
 
@@ -562,6 +564,19 @@ describe('password recovery', () => {
 
     const withOld = await call('POST', '/auth/login', { email: 'reset@studio.design', password: 'Passw0rd!' });
     expect(withOld.status).toBe(401);
+  });
+
+  it('ends every session that was open before the password changed', async () => {
+    const session = await signUp('hijack@studio.design');
+    await call('POST', '/auth/forgot-password', { email: 'hijack@studio.design' });
+    const token = resetToken();
+
+    const reset = await call('POST', '/auth/reset-password', { token, password: 'BrandN3wPass!' });
+    expect(reset.status).toBe(200);
+
+    const stolen = await call('GET', '/auth/me', undefined, session.token);
+    expect(stolen.status).toBe(401);
+    expect(stolen.body.error).toMatch(/session has ended/);
   });
 
   it('rejects a forged or expired token without touching the password', async () => {
