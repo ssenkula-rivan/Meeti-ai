@@ -492,6 +492,13 @@ CREATE TABLE assistant_messages (
 
 CREATE INDEX idx_assistant_messages_thread ON assistant_messages(user_id, created_at DESC, id);
 
+CREATE TABLE IF NOT EXISTS revoked_principals (
+  user_id UUID PRIMARY KEY,
+  revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_revoked_principals_revoked_at ON revoked_principals(revoked_at);
+
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -506,3 +513,16 @@ CREATE TRIGGER oauth_accounts_updated_at BEFORE UPDATE ON oauth_accounts FOR EAC
 CREATE TRIGGER subscriptions_updated_at BEFORE UPDATE ON subscriptions FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER integrations_updated_at BEFORE UPDATE ON integrations FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER comments_updated_at BEFORE UPDATE ON comments FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+CREATE OR REPLACE FUNCTION record_revoked_principal()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO revoked_principals (user_id, revoked_at)
+  VALUES (OLD.id, NOW())
+  ON CONFLICT (user_id) DO UPDATE
+  SET revoked_at = GREATEST(revoked_principals.revoked_at, EXCLUDED.revoked_at);
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER users_revoked_principal BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION record_revoked_principal();

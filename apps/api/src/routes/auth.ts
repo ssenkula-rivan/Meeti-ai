@@ -19,6 +19,7 @@ import { emailService } from '../services/email';
 import { smsService } from '../services/sms';
 import { sendCodeEmail, sendCodeSms, sendResetEmail } from '../services/auth-messages';
 import { flagEnabled } from '../services/feature-flags';
+import { revokePrincipal } from '../services/session-revocation';
 import {
   CODE_LENGTH,
   RESEND_COOLDOWN_MS,
@@ -486,6 +487,7 @@ router.post('/reset-password', async (req, res, next) => {
     }
 
     await userRepo.setPasswordHash(result.userId, await bcrypt.hash(password, config.password.rounds));
+    await revokePrincipal(result.userId);
     await verification.revoke(result.userId, 'password_reset');
 
     res.json({ reset: true });
@@ -648,6 +650,7 @@ router.delete('/account', authenticate, async (req: AuthRequest, res, next) => {
       console.error('Failed to purge recordings during account deletion:', err);
     }
 
+    await revokePrincipal(user.id);
     await userRepo.delete(user.id);
 
     res.json({ success: true, message: 'Account and all associated data were permanently deleted.' });

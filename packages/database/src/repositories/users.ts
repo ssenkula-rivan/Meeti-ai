@@ -1,5 +1,5 @@
 import { Queryable, IUserRepository } from '../interfaces';
-import { User, Profile } from '../types';
+import { User, Profile, RevokedPrincipal } from '../types';
 
 export class UserRepository implements IUserRepository {
   constructor(private db: Queryable) {}
@@ -60,7 +60,31 @@ export class UserRepository implements IUserRepository {
     );
   }
 
+  async revokePrincipal(id: string, revokedAt: Date = new Date()): Promise<void> {
+    await this.db.query(
+      `INSERT INTO revoked_principals (user_id, revoked_at) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE
+       SET revoked_at = GREATEST(revoked_principals.revoked_at, EXCLUDED.revoked_at)`,
+      [id, revokedAt]
+    );
+  }
+
+  async listRevokedPrincipals(since: Date): Promise<RevokedPrincipal[]> {
+    return this.db.query<RevokedPrincipal>(
+      'SELECT user_id, revoked_at FROM revoked_principals WHERE revoked_at >= $1 ORDER BY revoked_at',
+      [since]
+    );
+  }
+
+  async purgeRevokedPrincipals(before: Date): Promise<number> {
+    const rows = await this.db.query('DELETE FROM revoked_principals WHERE revoked_at < $1 RETURNING user_id', [
+      before,
+    ]);
+    return rows.length;
+  }
+
   async delete(id: string): Promise<void> {
+    await this.revokePrincipal(id);
     await this.db.query('DELETE FROM users WHERE id = $1', [id]);
   }
 
