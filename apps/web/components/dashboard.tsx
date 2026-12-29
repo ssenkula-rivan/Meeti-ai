@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { actionItemsApi, authApi, clearAuthToken, type UserProfileResponse } from '@/lib/api';
+import { signOutFailure } from '@/lib/sign-out';
 import { useAssistant } from '@/components/assistant';
 import { LogoMark } from '@/components/logo';
 
@@ -406,6 +407,7 @@ export function TopBar({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutNotice, setSignOutNotice] = useState('');
   const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -430,12 +432,36 @@ export function TopBar({
     setMenuOpen(false);
   }, [pathname]);
 
-  const handleSignOut = async () => {
-    setMenuOpen(false);
-    setSigningOut(true);
-    await authApi.logout().catch(() => {});
+  const toggleAccountMenu = () => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    setSignOutNotice('');
+    setMenuOpen(true);
+  };
+
+  const finishSignOut = () => {
     clearAuthToken();
+    setMenuOpen(false);
     router.replace('/login');
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutNotice('');
+    try {
+      await authApi.logout();
+      finishSignOut();
+    } catch (error) {
+      const outcome = signOutFailure(error);
+      if (outcome.ended) {
+        finishSignOut();
+        return;
+      }
+      setSignOutNotice(outcome.message);
+      setSigningOut(false);
+    }
   };
 
   return (
@@ -463,7 +489,7 @@ export function TopBar({
         <div ref={accountRef} className="relative flex items-center border-l border-border pl-2.5">
           <button
             type="button"
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={toggleAccountMenu}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-label="Account menu"
@@ -547,6 +573,11 @@ export function TopBar({
                   <Icon.Logout className="h-[18px] w-[18px]" />
                   <span className="flex-1 text-left">{signingOut ? 'Signing out…' : 'Sign out'}</span>
                 </button>
+                {signOutNotice ? (
+                  <p role="alert" className="px-3 pb-1 text-xs font-medium leading-relaxed text-rose-600 dark:text-rose-300">
+                    {signOutNotice}
+                  </p>
+                ) : null}
               </div>
             </div>
           )}
