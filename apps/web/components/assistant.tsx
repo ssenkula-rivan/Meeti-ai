@@ -422,7 +422,7 @@ function Turn({ turn, waiting }: { turn: AssistantMessageView; waiting: boolean 
 
       {!waiting && (turn.mode || turn.at) ? (
         <p className="text-[11px] text-muted-foreground">
-          {[modeLabel(turn.mode), timeLabel(turn.at)].filter(Boolean).join(' · ')}
+          {[modeLabel(turn.mode, turn.sources.length), timeLabel(turn.at)].filter(Boolean).join(' · ')}
         </p>
       ) : null}
     </div>
