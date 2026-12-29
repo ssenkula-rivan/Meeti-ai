@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { config } from '../config';
 
 export class AppError extends Error {
   constructor(
@@ -18,6 +19,21 @@ const REQUEST_PARSE_FAILURES: Record<string, string> = {
   'entity.too.large': 'The request body is too large.',
   'encoding.unsupported': 'That content encoding is not supported.',
   'charset.unsupported': 'That character set is not supported.'
+};
+
+interface UploadFailure {
+  status: number;
+  message: string;
+  limit?: boolean;
+}
+
+const UPLOAD_RECEIPT_FAILURES: Record<string, UploadFailure> = {
+  LIMIT_FILE_SIZE: { status: 413, message: 'That recording is too large to upload.', limit: true },
+  LIMIT_UNEXPECTED_FILE: { status: 400, message: 'The audio file was not sent in the upload field.' },
+  LIMIT_FILE_COUNT: { status: 400, message: 'Only one recording can be uploaded at a time.' },
+  LIMIT_FIELD_VALUE: { status: 400, message: 'One of the upload fields is too long.' },
+  LIMIT_FIELD_KEY: { status: 400, message: 'One of the upload field names is too long.' },
+  LIMIT_PART_COUNT: { status: 400, message: 'That upload has too many parts.' }
 };
 
 function formatBytes(value: unknown): string | undefined {
@@ -50,6 +66,19 @@ export function errorHandler(
       error: issue?.message || 'Invalid request',
       ...(field ? { field } : {}),
       status: 400
+    });
+  }
+
+  const multerError = err as unknown as { name?: string; code?: string };
+  const uploadFailure = multerError?.name === 'MulterError'
+    ? UPLOAD_RECEIPT_FAILURES[String(multerError.code)]
+    : undefined;
+  if (uploadFailure) {
+    const limit = uploadFailure.limit ? formatBytes(config.limits.maxUploadBytes) : undefined;
+    const message = limit ? `${uploadFailure.message} It cannot be larger than ${limit}.` : uploadFailure.message;
+    return res.status(uploadFailure.status).json({
+      error: message,
+      status: uploadFailure.status
     });
   }
 

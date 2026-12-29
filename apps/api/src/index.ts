@@ -31,6 +31,7 @@ import {
   configureRevocationFromDatabase,
   startRevocationSweep,
 } from './services/session-revocation';
+import { startUploadTempSweep } from './services/upload-temp';
 import { buildInfo, capabilities } from './lib/build-info';
 
 const rateLimitStore = configureFromRedis();
@@ -39,6 +40,11 @@ const readinessDb = new Database(config.database);
 
 configureRevocationFromDatabase(readinessDb);
 void startRevocationSweep();
+
+const discardedUploads = startUploadTempSweep();
+if (discardedUploads > 0) {
+  console.log(`discarded ${discardedUploads} unfinished upload temp file(s)`);
+}
 
 const app = express();
 

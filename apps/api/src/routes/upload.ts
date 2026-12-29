@@ -21,7 +21,9 @@ import { queueMeeting } from '../workers/process-meeting';
 import { getUsageService } from '../services/usage';
 import { recordingConsentRequired, consentMissing } from '../services/consent';
 import { AUTO_DETECT, normalizeLanguageCode } from '../services/languages';
+import { UPLOAD_TEMP_DIR, discardUpload } from '../services/upload-temp';
 import * as multer from 'multer';
+import * as fs from 'fs';
 
 const router = Router();
 const storage: PresignedUploadSigner & AudioChunkUploader = new StorageService();
@@ -31,9 +33,9 @@ const meetingStore: IMeetingReader & IAudioRecordingStore = new MeetingRepositor
 const auditStore: IAuditLogStore = new AuditLogRepository(db);
 
 const upload = multer.default({
-  dest: 'uploads/temp/',
+  dest: `${UPLOAD_TEMP_DIR}/`,
   limits: {
-    fileSize: 200 * 1024 * 1024,
+    fileSize: config.limits.maxUploadBytes,
   },
 });
 
@@ -126,10 +128,8 @@ async function handleDirectUpload(req: AuthRequest, res: any, next: any) {
       req.userId!,
       meetingId,
       parseInt(chunkIndex),
-      require('fs').readFileSync(req.file.path)
+      fs.readFileSync(req.file.path)
     );
-
-    require('fs').unlinkSync(req.file.path);
 
     let recording = await db.queryOne<any>(
       'SELECT * FROM recordings WHERE meeting_id = $1',
@@ -150,6 +150,8 @@ async function handleDirectUpload(req: AuthRequest, res: any, next: any) {
     res.json({ success: true, storageKey: key });
   } catch (error) {
     next(error);
+  } finally {
+    discardUpload(req.file);
   }
 }
 
@@ -161,7 +163,6 @@ router.post('/meeting/:meetingId/upload', (req: any, res: any, next: any) => {
 });
 
 async function handleFullUpload(req: AuthRequest, res: any, next: any) {
-  const fs = require('fs');
   try {
     const { meetingId } = req.params;
 
@@ -181,8 +182,6 @@ async function handleFullUpload(req: AuthRequest, res: any, next: any) {
       0,
       fs.readFileSync(req.file.path)
     );
-
-    try { fs.unlinkSync(req.file.path); } catch (_) {}
 
     let recording = await db.queryOne<any>(
       'SELECT * FROM recordings WHERE meeting_id = $1',
@@ -216,6 +215,8 @@ async function handleFullUpload(req: AuthRequest, res: any, next: any) {
     res.json({ success: true, storageKey: key });
   } catch (error) {
     next(error);
+  } finally {
+    discardUpload(req.file);
   }
 }
 
