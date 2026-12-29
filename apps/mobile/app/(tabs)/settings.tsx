@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme, type Colors } from '../../theme';
 import { authApi, getActiveApiUrl, setCustomApiUrl, DEFAULT_API_URL, type UserProfileResponse } from '../../lib/api';
 import { NOTES_LANGUAGES, withStored } from '../../lib/languages';
+import { signOutFailure } from '../../lib/sign-out';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -85,10 +86,17 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           try {
-            await authApi.logout().catch(() => {});
-          } finally {
+            await authApi.logout();
             await AsyncStorage.removeItem('auth_token');
             router.replace('/login');
+          } catch (err) {
+            const outcome = signOutFailure(err);
+            if (outcome.ended) {
+              await AsyncStorage.removeItem('auth_token');
+              router.replace('/login');
+              return;
+            }
+            Alert.alert('Still signed in', outcome.message);
           }
         },
       },
