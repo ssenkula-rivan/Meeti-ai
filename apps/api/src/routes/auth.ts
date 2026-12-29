@@ -231,6 +231,7 @@ router.get('/verification', authenticate, async (req: AuthRequest, res, next) =>
       email: user.email,
       email_masked: maskEmail(user.email),
       email_verified: Boolean(user.email_verified),
+      has_password: Boolean(user.password_hash),
       phone: user.phone || null,
       phone_masked: maskPhone(user.phone),
       phone_verified: Boolean(user.phone_verified),
@@ -562,25 +563,83 @@ router.post('/logout', authenticate, async (req: AuthRequest, res, next) => {
   }
 });
 
-const deleteAccountSchema = z.object({
-  password: z.string().min(1),
+const deleteAccountSchema = z
+  .object({
+    password: z.string().min(1).optional(),
+    code: confirmCodeSchema.shape.code.optional(),
+  })
+  .refine((data) => Boolean(data.password) !== Boolean(data.code), {
+    message: 'Confirm with your password or the code from your email.',
+    path: ['code'],
+  });
+
+router.post('/account/delete-code', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const user = await userRepo.findById(req.userId!);
+    if (!user) throw new AppError(404, 'User not found');
+    if (!emailService.isConfigured()) throw new AppError(503, 'Email delivery is not configured on this server');
+
+    const waiting = await verification.resendSecondsLeft(user.id, 'deletion');
+    if (waiting > 0) {
+      rejectThrottled(res, waiting);
+      return;
+    }
+
+    const { code, expiresAt } = await verification.issueCode(user.id, 'deletion');
+    try {
+      await sendCodeEmail(user.email, code, 'deletion');
+    } catch (err) {
+      await verification.revoke(user.id, 'deletion');
+      console.error('Deletion code email failed:', err);
+      throw new AppError(502, 'We could not send the code right now. Please try again.');
+    }
+
+    res.json({
+      sent: true,
+      destination: maskEmail(user.email),
+      expires_at: expiresAt.toISOString(),
+      resend_after_seconds: resendCooldown(),
+      dev_code: echoCodes() ? code : undefined,
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.delete('/account', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const { password } = deleteAccountSchema.parse(req.body);
+    const { password, code } = deleteAccountSchema.parse(req.body ?? {});
 
     const user = await userRepo.findById(req.userId!);
     if (!user) {
       throw new AppError(404, 'User not found');
     }
-    if (!user.password_hash) {
-      throw new AppError(400, 'This account has no password. Contact support to delete it.');
-    }
 
-    const valid = await bcrypt.compare(password, user.password_hash);
-    if (!valid) {
-      throw new AppError(401, 'Invalid password');
+    if (password) {
+      if (!user.password_hash) {
+        throw new AppError(400, 'This account has no password. Use the code sent to your email instead.');
+      }
+      const valid = await bcrypt.compare(password, user.password_hash);
+      if (!valid) {
+        throw new AppError(401, 'Invalid password');
+      }
+    } else {
+      const result = await verification.consumeCode(req.userId!, 'deletion', code);
+
+      if (result.status === 'missing') throw new AppError(400, 'Request a code before deleting your account.');
+      if (result.status === 'expired') {
+        await verification.revoke(req.userId!, 'deletion');
+        throw new AppError(400, 'That code has expired. Request a new one.');
+      }
+      if (result.status === 'locked') {
+        throw new AppError(429, 'Too many incorrect attempts. Request a new code.');
+      }
+      if (result.status === 'invalid') {
+        throw new AppError(
+          400,
+          `That code is not right. ${result.remaining} attempt${result.remaining === 1 ? '' : 's'} left.`
+        );
+      }
     }
 
     try {

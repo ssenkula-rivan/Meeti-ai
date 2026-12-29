@@ -156,7 +156,7 @@ export interface MeetingQuestion {
   created_at: Date;
 }
 
-export type VerificationPurpose = 'email' | 'phone' | 'password_reset';
+export type VerificationPurpose = 'email' | 'phone' | 'password_reset' | 'deletion';
 
 export interface VerificationToken {
   id: string;

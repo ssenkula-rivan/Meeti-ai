@@ -196,8 +196,24 @@ export const authApi = {
   logout: () =>
     api.post('/auth/logout'),
 
-  deleteAccount: (password: string) =>
-    api.delete<{ success: boolean; message: string }>('/auth/account', { data: { password } }),
+  verificationState: () =>
+    api.get<{
+      email: string;
+      email_masked: string;
+      email_verified: boolean;
+      has_password: boolean;
+      resend_after_seconds: number;
+      delivery: { email: boolean; sms: boolean };
+    }>('/auth/verification'),
+
+  requestDeleteCode: () =>
+    api.post<{ sent: boolean; destination: string; expires_at: string; resend_after_seconds: number }>(
+      '/auth/account/delete-code',
+      {}
+    ),
+
+  deleteAccount: (credentials: { password?: string; code?: string }) =>
+    api.delete<{ success: boolean; message: string }>('/auth/account', { data: credentials }),
 };
 
 export const meetingsApi = {

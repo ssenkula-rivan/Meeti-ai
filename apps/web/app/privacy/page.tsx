@@ -77,7 +77,7 @@ export default function Privacy() {
       <ul className="list-disc pl-6 space-y-1">
         <li>We keep your recordings and notes until you delete them or delete your account.</li>
         <li>You can delete an individual meeting at any time in the app; this also removes that meeting&apos;s stored audio.</li>
-        <li>You can permanently delete your account and all associated data from Settings &gt; Delete Account (you will be asked to confirm your password).</li>
+        <li>You can permanently delete your account and all associated data from Settings &gt; Delete Account. We ask you to confirm with your password, or with a code sent to your email if the account has no password.</li>
         <li>We may retain limited data where the law requires it.</li>
       </ul>
 

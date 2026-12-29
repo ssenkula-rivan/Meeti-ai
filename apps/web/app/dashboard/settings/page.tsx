@@ -3,8 +3,17 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { authApi, oauthApi, type Profile, getAuthToken, clearAuthToken} from '@/lib/api';
+import { authApi, oauthApi, type Profile, type VerificationState, getAuthToken, clearAuthToken} from '@/lib/api';
 import { Icon, useDashboardProfile } from '@/components/dashboard';
+import {
+  UNAVAILABLE_COPY,
+  canSubmitDelete,
+  codeIssueMessage,
+  deleteFailureMessage,
+  deleteMethod,
+  normalizeDeleteCode,
+  resendLabel,
+} from '@/lib/account-deletion';
 import { beginGoogleRedirect, connectFailureMessage, GOOGLE_NOTICE_COPY, readGoogleNotice } from '@/lib/google-connect';
 import { capabilityRows, type CapabilityRow } from '@/lib/google-sync';
 import { OUTPUT_LANGUAGES, withSelected } from '@/lib/languages';
@@ -23,6 +32,11 @@ export default function SettingsPage() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deleteState, setDeleteState] = useState<VerificationState | null>(null);
+  const [deleteCode, setDeleteCode] = useState('');
+  const [deleteHint, setDeleteHint] = useState('');
+  const [deleteCooldown, setDeleteCooldown] = useState(0);
+  const [sendingCode, setSendingCode] = useState(false);
   const [googleStatus, setGoogleStatus] = useState<any>(null);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [pendingCapability, setPendingCapability] = useState('');
@@ -44,7 +58,14 @@ export default function SettingsPage() {
     }
     loadProfile();
     loadGoogleStatus();
+    loadDeleteState();
   }, []);
+
+  useEffect(() => {
+    if (deleteCooldown <= 0) return;
+    const timer = setTimeout(() => setDeleteCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [deleteCooldown]);
 
   const loadProfile = async () => {
     try {
@@ -84,6 +105,34 @@ export default function SettingsPage() {
       console.error('Failed to load Google status:', error);
     } finally {
       setLoadingGoogle(false);
+    }
+  };
+
+  const loadDeleteState = async () => {
+    try {
+      const response = await authApi.verificationState();
+      setDeleteState(response.data);
+    } catch (error) {
+      console.error('Failed to load the deletion confirmation method:', error);
+    }
+  };
+
+  const handleSendDeleteCode = async () => {
+    setSendingCode(true);
+    setDeleteError('');
+    try {
+      const response = await authApi.requestDeleteCode();
+      setDeleteHint(codeIssueMessage({ status: 200, destination: response.data.destination }));
+      setDeleteCooldown(response.data.resend_after_seconds || 60);
+    } catch (error: any) {
+      const status = error?.response?.status;
+      setDeleteHint('');
+      setDeleteError(codeIssueMessage({ status, message: error?.response?.data?.error }));
+      if (status === 429) {
+        setDeleteCooldown(Number(error?.response?.data?.retry_after_seconds) || 60);
+      }
+    } finally {
+      setSendingCode(false);
     }
   };
 
@@ -176,20 +225,27 @@ export default function SettingsPage() {
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    const method = deleteMethod(deleteState);
+    if (!canSubmitDelete({ method, deleting, password: deletePassword, code: deleteCode })) {
+      return;
+    }
     if (!window.confirm('This permanently deletes your account, all meetings, recordings and notes. This cannot be undone. Continue?')) {
       return;
     }
     setDeleting(true);
     setDeleteError('');
     try {
-      await authApi.deleteAccount(deletePassword);
+      await authApi.deleteAccount(method === 'password' ? { password: deletePassword } : { code: deleteCode });
       clearAuthToken();
       resetDocumentLanguage();
       router.replace('/');
     } catch (error: any) {
-      const status = error?.response?.status;
       setDeleteError(
-        status === 401 ? 'Incorrect password. Please try again.' : 'Could not delete your account. Please try again.',
+        deleteFailureMessage({
+          method,
+          status: error?.response?.status,
+          message: error?.response?.data?.error,
+        }),
       );
       console.error('Account deletion failed:', error);
     } finally {
@@ -211,6 +267,7 @@ export default function SettingsPage() {
   }
 
   const email = account?.user?.email || '';
+  const confirmMethod = deleteMethod(deleteState);
 
   return (
     <main className="flex-1 px-6 py-8">
@@ -439,25 +496,71 @@ export default function SettingsPage() {
             </p>
             <form onSubmit={handleDeleteAccount} className="mt-4 space-y-4">
               {deleteError && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{deleteError}</div>}
-              <div className="max-w-sm">
-                <label htmlFor="deletePassword" className={labelCls}>Confirm your password</label>
-                <input
-                  id="deletePassword"
-                  type="password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Your current password"
-                  className={inputCls}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={deleting || deletePassword.length === 0}
-                className="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
-              >
-                {deleting ? 'Deleting…' : 'Delete my account'}
-              </button>
+              {confirmMethod === 'unavailable' ? (
+                <p className="max-w-xl text-sm text-slate-600 dark:text-slate-300">{UNAVAILABLE_COPY}</p>
+              ) : confirmMethod === 'pending' ? (
+                <p className={hintCls}>Checking how you can confirm this…</p>
+              ) : confirmMethod === 'code' ? (
+                <>
+                  <div className="max-w-sm">
+                    <label htmlFor="deleteCode" className={labelCls}>Confirmation code</label>
+                    <input
+                      id="deleteCode"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={deleteCode}
+                      onChange={(e) => setDeleteCode(normalizeDeleteCode(e.target.value))}
+                      placeholder="6-digit code"
+                      className={inputCls}
+                    />
+                    <p className={hintCls}>
+                      {deleteHint ||
+                        (deleteState?.email_masked
+                          ? `We will email a code to ${deleteState.email_masked}.`
+                          : 'We will email a code to the address on your account.')}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleSendDeleteCode}
+                      disabled={sendingCode || deleteCooldown > 0}
+                      className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5"
+                    >
+                      {sendingCode ? 'Sending…' : resendLabel(deleteCooldown)}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!canSubmitDelete({ method: 'code', deleting, code: deleteCode })}
+                      className="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      {deleting ? 'Deleting…' : 'Delete my account'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="max-w-sm">
+                    <label htmlFor="deletePassword" className={labelCls}>Confirm your password</label>
+                    <input
+                      id="deletePassword"
+                      type="password"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      autoComplete="current-password"
+                      placeholder="Your current password"
+                      className={inputCls}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!canSubmitDelete({ method: 'password', deleting, password: deletePassword })}
+                    className="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    {deleting ? 'Deleting…' : 'Delete my account'}
+                  </button>
+                </>
+              )}
             </form>
           </section>
         </div>
